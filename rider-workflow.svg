@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="284" viewBox="0 0 800 284" role="img" aria-labelledby="title desc">
+  <title id="title">A quicker commute with Toronto Transport</title>
+  <desc id="desc">Four steps: check arrivals, plan the trip, star your stop, and see times in an Android home-screen widget. This is an illustration, not app screenshots.</desc>
+  <rect x="1" y="1" width="798" height="282" rx="25" fill="#eff6ff" stroke="#bfdbfe"/>
+  <g font-family="system-ui, sans-serif">
+    <text x="38" y="46" fill="#1d4ed8" font-size="15" font-weight="700" letter-spacing="2">RIDER WORKFLOW</text>
+    <text x="38" y="84" fill="#0f172a" font-size="34" font-weight="750">From stop to home screen</text>
+    <path d="M67 145H725" fill="none" stroke="#93c5fd" stroke-width="4" stroke-linecap="round"/>
+    <g fill="#1d4ed8">
+      <circle cx="67" cy="145" r="24"/><circle cx="252" cy="145" r="24"/>
+      <circle cx="437" cy="145" r="24"/><circle cx="622" cy="145" r="24"/>
+      <path d="m719 135 15 10-15 10z"/>
+    </g>
+    <g fill="#fff" font-size="19" font-weight="700" text-anchor="middle">
+      <text x="67" y="152">1</text><text x="252" y="152">2</text>
+      <text x="437" y="152">3</text><text x="622" y="152">4</text>
+    </g>
+    <g fill="#0f172a" font-size="19" font-weight="700">
+      <text x="38" y="202">Check arrivals</text><text x="223" y="202">Plan a trip</text>
+      <text x="408" y="202">Star your stop</text><text x="593" y="202">Open the widget</text>
+    </g>
+    <g fill="#334155" font-size="16">
+      <text x="38" y="231">Find the next ride</text><text x="223" y="231">See where to transfer</text>
+      <text x="408" y="231">Save your exact ride</text><text x="593" y="231">Check times on Android</text>
+    </g>
+  </g>
+</svg>

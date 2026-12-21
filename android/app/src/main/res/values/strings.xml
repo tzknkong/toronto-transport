@@ -1,0 +1,5 @@
+<resources>
+  <string name="app_name">Toronto Transport</string>
+  <string name="arrivals_widget">Bus arrivals</string>
+  <string name="widget_refresh">Refresh bus arrivals</string>
+</resources>

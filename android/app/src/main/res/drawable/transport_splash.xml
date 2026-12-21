@@ -1,0 +1,4 @@
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:drawable="@color/iconBackground"/>
+    <item android:drawable="@drawable/transport_foreground" android:width="160dp" android:height="160dp" android:gravity="center"/>
+</layer-list>

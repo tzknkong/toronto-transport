@@ -1,0 +1,15 @@
+const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict'),React=require('react');
+const {transformSync}=require('@babel/core');
+const s=fs.readFileSync('src/FavoriteStar.js','utf8').replace(/^import .*$/gm,'').replace('export default function','function');
+const star=vm.runInNewContext(transformSync(s,{configFile:false,babelrc:false,plugins:['@babel/plugin-transform-react-jsx']}).code+'\nFavoriteStar',{React,Pressable:'button',Text:'text',StyleSheet:{create:x=>x}});
+const f=()=>{};
+const empty=star({saved:false,accessibilityLabel:'Save bus',onPress:f}),full=star({saved:true,accessibilityLabel:'Remove saved bus',onPress:f});
+assert.equal(empty.props.children.props.children,'☆');
+assert.equal(full.props.children.props.children,'★');
+assert.equal(empty.props.accessibilityState.selected,false);
+assert.equal(full.props.accessibilityState.selected,true);
+assert.equal(empty.props.accessibilityLabel,'Save bus');
+assert.equal(full.props.accessibilityLabel,'Remove saved bus');
+assert.equal(star({busy:true,onPress:f}).props.disabled,true);
+assert.equal(empty.props.onPress,f);
+console.log('PASS: empty and filled stars; accessible save/remove labels, and pending press is disabled.');

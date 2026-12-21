@@ -1,0 +1,10 @@
+const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
+const board=vm.runInNewContext(fs.readFileSync('src/arrivalBoard.js','utf8').replace('export function','function')+'\narrivalBoard');
+const t=n=>({t:n,terminal:'Terminal',schedule:true});
+const l=(n,trip)=>({at:n*60,trip});
+const check=(rows,expected)=>assert.deepEqual(Array.from(rows,x=>[x.t,!!x.schedule]),expected);
+check(board([l(12,'b'),l(4,'a'),l(4,'a'),l(20,'c')],[t(10)],0,0),[[4,false],[12,false],[20,false]]);
+check(board([l(4,'a')],[t(7),t(20),t(42)],0,0),[[4,false],[20,true],[42,true]]);
+check(board([],[t(7),t(20),t(20),t(42)],0,0),[[7,true],[20,true],[42,true]]);
+check(board([l(4,'a')],[t(7)],0,0),[[4,false]]);
+console.log('PASS: three live, scheduled fallback, spacing, and missing arrivals.');

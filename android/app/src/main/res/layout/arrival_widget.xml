@@ -1,0 +1,11 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+ android:layout_width="match_parent" android:layout_height="match_parent" android:id="@+id/widget_card"
+ android:orientation="vertical" android:background="@drawable/arrival_widget_background"
+ android:paddingStart="11dp" android:paddingEnd="8dp" android:paddingTop="2dp" android:paddingBottom="3dp">
+ <LinearLayout android:layout_width="match_parent" android:layout_height="36dp" android:orientation="horizontal" android:gravity="center_vertical">
+  <TextView android:id="@+id/widget_updated" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:ellipsize="end" android:maxLines="1" android:text="@string/arrivals_widget" android:textColor="#ECF4FF" android:textSize="12sp"/>
+  <TextView android:id="@+id/widget_edit" android:layout_width="48dp" android:layout_height="match_parent" android:gravity="center" android:text="Edit" android:contentDescription="Edit saved buses for widget" android:textColor="#FFFFFF" android:textSize="13sp" />
+  <TextView android:id="@+id/widget_refresh" android:layout_width="44dp" android:layout_height="match_parent" android:gravity="center" android:text="&#x21BB;" android:contentDescription="@string/widget_refresh" android:textColor="#FFFFFF" android:textSize="22sp" />
+ </LinearLayout>
+ <LinearLayout android:id="@+id/widget_rows" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:orientation="vertical"/>
+</LinearLayout>

@@ -1,0 +1,26 @@
+const fs=require('node:fs'),assert=require('node:assert/strict');
+const {FIT,MAP_W,MAP_H,MAX_ZOOM,frame,viewBox,gestureCamera,touchSample,streetGesture}=require('node:vm').runInNewContext(fs.readFileSync('src/mapCamera.js','utf8').replace(/^export /gm,'')+'\n({FIT,MAP_W,MAP_H,MAX_ZOOM,frame,viewBox,gestureCamera,touchSample,streetGesture})');
+assert.equal(viewBox(FIT),'0 0 360 310');
+assert.equal(viewBox(frame(2,180,155)),'90 77.5 180 155');
+assert.equal(viewBox(frame(.3,1,1)),viewBox(FIT));
+assert.equal(frame(100,180,155).z,MAX_ZOOM);
+assert.equal(viewBox(frame(2,-200,-300)),'0 0 180 155');
+assert.equal(viewBox(frame(2,999,999)),'180 155 180 155');
+const pinchStart=touchSample([{pageX:130,pageY:155},{pageX:230,pageY:155}]);
+const pinchEnd=touchSample([{pageX:80,pageY:155},{pageX:280,pageY:155}]);
+const zoom=gestureCamera({...pinchStart,camera:FIT},pinchEnd,MAP_W,MAP_H);
+assert.equal(zoom.z,2);
+const drag=gestureCamera({camera:zoom,x:180,y:155,span:0},{x:230,y:155,span:0},MAP_W,MAP_H);
+assert.equal(drag.x,155);
+console.log('PASS: zoom in/out, fit, pan bounds and pinch geometry');
+
+const c={x:48000,y:-90000,mpp:8}, start={x:140,y:200,span:100}, move={x:200,y:240,span:200};
+const street=streetGesture(c,start,move,400,500);
+assert.equal(street.mpp,4);
+assert.equal(c.x+(start.x-200)*c.mpp,street.x+(move.x-200)*street.mpp);
+assert.equal(c.y+(start.y-250)*c.mpp,street.y+(move.y-250)*street.mpp);
+const one=streetGesture(c,{x:160,y:250,span:0},{x:210,y:270,span:0},400,500);
+assert.equal(one.x,c.x-50*c.mpp);
+assert.equal(one.y,c.y-20*c.mpp);
+assert.equal(streetGesture(c,start,{...move,span:100000},400,500).mpp,1.1);
+console.log('PASS: street drag and bounded pinch keep the map anchored under the fingers.');

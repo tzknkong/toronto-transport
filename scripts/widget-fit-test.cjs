@@ -9,7 +9,7 @@ function load(file,exports,ctx=scope){
 const router=load('router.js','({setup,decode64,useDate,getPlannerData,plan,searchStops,toronto,terminalName,scheduleAt,covers,dist,vivaDepartures})');
 const route=load('busRoutes.js','({busRouteLayers,busFromArrival,busLiveID,busTripFits,mapBusStops,busDirectory,filterBusDirectory,busDirectoryDirections})',{...scope,...router});
 const store=load('savedBuses.mjs','({saveBusRecord,savedBusMap,readSavedBuses,savedBusKey,changeSavedBuses})');
-const arrive=load('arrivalBoard.js','arrivalBoard'),detail=load('busDetail.js','({agencyOf,rawBusID,routeStopID,stopKeyOf,stopOf,stopIDOf,reboard,sameDirection,busArrivals,widgetDepartureTimes,busStopEstimates,routeBuses,otherBranchArrivals})',{...scope,...router,...store,...route,arrivalBoard:arrive});
+const arrive=load('arrivalBoard.js','arrivalBoard'),detail=load('busDetail.js','({agencyOf,rawBusID,routeStopID,stopKeyOf,stopOf,stopIDOf,reboard,sameDirection,busArrivals,widgetDepartureTimes,busStopEstimates,routeStopEstimates,routeBuses,otherBranchArrivals})',{...scope,...router,...store,...route,arrivalBoard:arrive});
 const feeds=load('feeds.js','({busStopPredictions,busPositions})');
 const allSurface=route.busDirectory();
 assert.ok(allSurface.length>100);

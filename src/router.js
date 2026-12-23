@@ -53,7 +53,7 @@ function getData(date){
 }
 function derived(date,feed=data){let r=[];for(const n of [-1,0,1]){const d=shift(date,n);if(covers(feed,d))r.push([d,n*1440])}return r}
 function lower(a,x){let l=0,h=a.length;while(l<h){const m=(l+h)>>1;if(a[m]<x)l=m+1;else h=m}return l}
-function scheduleAt(i,now,date,filterRoute='',feed=data,limit=3){
+function scheduleAt(i,now,date,filterRoute='',feed=data,limit=3,horizon=180){
  const g=new Map(), days=derived(date,feed);
  for(const [pi,k] of feed.byStop[i]){
   const [route,head,stops,vs]=feed.patterns[pi];
@@ -63,11 +63,34 @@ function scheduleAt(i,now,date,filterRoute='',feed=data,limit=3){
   for(const [o,service] of vs)for(const [s,starts] of service)for(const [d,adjust] of days){
    if(!inService(feed.cal[s],d))continue;
    const off=o[2*k+1]+adjust,at=lower(starts,now-off-.45);
-   for(let j=at;j<Math.min(at+limit,starts.length);j++)if(starts[j]+off<=now+180)row.scheduled.push(starts[j]+off)
+   for(let j=at;j<Math.min(at+limit,starts.length);j++)if(starts[j]+off<=now+horizon)row.scheduled.push(starts[j]+off)
   }
  }
  for(const row of g.values())row.scheduled=[...new Set(row.scheduled)].sort((a,b)=>a-b).slice(0,limit);
  return [...g.values()]
+}
+// Later departures must belong to the same stop, direction and exact route pattern.
+function laterBoardings(leg,date,feed){
+ const days=derived(date,feed),out=[];
+ for(const [pi,k] of feed.byStop[leg.board.i]||[]){
+  const [r,h,path,variants,source]=feed.patterns[pi];
+  if(r!==leg.r||h!==leg.h||k!==leg.board.k||Boolean(leg.live)!==(source==='yrt-live')||
+    k>=path.length-1||(flags(path[k])&1)||path.length!==leg.full.length||
+    !path.every((n,j)=>idx(n)===leg.full[j]))continue;
+  for(const [offsets,services] of variants)for(const [service,starts] of services)for(const [day,adjust] of days){
+   if(!inService(feed.cal[service],day))continue;
+   const offset=offsets[2*k+1]+adjust;
+   for(let j=lower(starts,leg.dep+0.99-offset),n=0;j<starts.length&&n<3;j++,n++){
+    const at=starts[j]+offset;if(at>leg.dep+60)break;out.push(at);
+   }
+  }
+ }
+ const distinct=[];
+ for(const dep of out.sort((a,b)=>a-b)){
+  if(distinct.length===2)break;
+  if(dep-(distinct.at(-1)??leg.dep)>=0.99)distinct.push(dep);
+ }
+ return distinct;
 }
 function routesAt(i){return [...new Set(data.byStop[i].map(([p])=>data.patterns[p][0]))].sort((a,b)=>+a-+b)}
 function routeLabel(r){return data.routes[r]?.[0]||r}
@@ -116,13 +139,13 @@ function searchViva(name){
   return match?[vivaStop(pack,i,null)]:[];
  }).slice(0,6);
 }
-function vivaDepartures(stop,now,date,includeEmpty=false,limit=3){
+function vivaDepartures(stop,now,date,includeEmpty=false,limit=3,horizon=180){
  const pack=regionalPacks().find(p=>p.agency==='Viva');
  const covered=pack&&covers(pack,date);
  if(!pack||(!includeEmpty&&!covered))return null;
  const i=pack.byID.get(stop.key);
  if(i===undefined||!stop.point||dist(...stop.point,...pack.stops[i].slice(3,5))>40)return null;
- return scheduleAt(i,now,date,'',pack,limit).filter(r=>includeEmpty||r.scheduled.length).map(r=>({...r,label:pack.routes[r.route][0],scheduled:covered?r.scheduled:[]}))
+ return scheduleAt(i,now,date,'',pack,limit,horizon).filter(r=>includeEmpty||r.scheduled.length).map(r=>({...r,label:pack.routes[r.route][0],scheduled:covered?r.scheduled:[]}))
   .sort((a,b)=>a.scheduled[0]-b.scheduled[0]);
 }
 function vivaLiveStop(stop){
@@ -321,4 +344,4 @@ function liveTerminal(row){
  return {name,verified:false};
 }
 const surfaceStop=id=>{const f=datasets?.find(x=>x.surface);return f?.stops[f.byID.get(id)]};
-export {setup,useDate,surfaceStop,liveTerminal,terminalName,getPlannerData,neighbors,toronto,covers,clock,liveClock,dist,areas,searchStops,routesAt,routeLabel,liveIDs,plan,accessStops,EMPTY_POINT,scheduleAt,grouped,idx,flags,vivaStops,searchViva,vivaDepartures,vivaLiveStop,vivaLiveTerminal,nearbyRadius,nearbySurface};
+export {setup,useDate,surfaceStop,liveTerminal,terminalName,getPlannerData,neighbors,toronto,covers,clock,liveClock,dist,areas,searchStops,routesAt,routeLabel,liveIDs,plan,accessStops,EMPTY_POINT,scheduleAt,grouped,idx,flags,laterBoardings,vivaStops,searchViva,vivaDepartures,vivaLiveStop,vivaLiveTerminal,nearbyRadius,nearbySurface};

@@ -48,6 +48,7 @@ const screenModule=path=>{
 imports['./arrivalBoard']=load('src/arrivalBoard.js','({arrivalBoard})');
 imports['./nearbyBusRows.mjs']=load('src/nearbyBusRows.mjs','({nearbyBusRows})');
 imports['./CompactArrivalRow']=screenModule('src/CompactArrivalRow.js');
+imports['./feedCycle.mjs']=screenModule('src/feedCycle.mjs');
 imports['./NearbyBusBoard']=screenModule('src/NearbyBusBoard.js');
 Object.assign(context,rail);
 imports['./railSearch']=load('src/railSearch.js','({findRail,railIndex,railDisplayStation})');

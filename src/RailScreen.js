@@ -2,6 +2,7 @@ import React,{useEffect,useMemo,useState} from 'react';
 import {AppState,Image,Keyboard,Pressable,StyleSheet,Text,TextInput,View,useWindowDimensions} from 'react-native';
 import * as Location from 'expo-location';
 import {railFeed} from './feeds';
+import {startFeedCycle} from './feedCycle.mjs';
 import GoogleTrainMap,{googleTrainMapEnabled} from './GoogleTrainMap';
 import {areas,nearbyRadius,nearbySurface,toronto} from './router';
 import NearbyBusBoard from './NearbyBusBoard';
@@ -42,22 +43,11 @@ export default function RailScreen({data,onSurface,onScrollTop,getViva,nearbyMod
  const canUseGoogle=googleTrainMapEnabled();
  const googleMap=canUseGoogle&&!mapFailed;
  const [gps,setGps]=useState(''),[feed,setFeed]=useState(null),[stamp,setStamp]=useState(Date.now()),[feedState,setFeedState]=useState('loading');
- useEffect(()=>{
-  let alive=true,job;
-  const tick=(force=false)=>{
-   if(AppState.currentState==='background'||AppState.currentState==='inactive')return;
-   if(job)return job;
-   setStamp(Date.now());
-   job=railFeed(force).then(x=>{if(alive){setStamp(Date.now());setFeed(x);setFeedState('ok')}})
-    .catch(()=>{if(alive){setFeedState('unavailable')}}).finally(()=>{job=null});
-   return job;
-  };
-  tick();const a=setInterval(tick,25000),b=setInterval(()=>setStamp(Date.now()),12000);
-  const remove=registerRefresh?.(tick);
-  const sub=AppState.addEventListener('change',s=>{if(s==='active')tick()});
-  return ()=>{alive=false;clearInterval(a);clearInterval(b);sub.remove();remove?.()};
- },[registerRefresh]);
- const dateAndTime=toronto(new Date(stamp)),now=stamp/1000,fresh=feed&&Math.abs(feed.updated-now)<=180?feed:null;
+ useEffect(()=>startFeedCycle({app:AppState,poll:25000,heartbeat:12000,clock:setStamp,
+  register:registerRefresh,load:railFeed,commit:(feed,ms)=>{setStamp(ms);setFeed(feed);setFeedState('ok')},
+  onError:()=>setFeedState('unavailable')
+ }),[registerRefresh]);
+  const dateAndTime=toronto(new Date(stamp)),now=stamp/1000,fresh=feed&&Math.abs(feed.updated-now)<=180?feed:null;
  const at=mode==='near'?coords:areas.finch;
  const valid=coords?.length===2&&coords.every(Number.isFinite);
  const stops=useMemo(()=>nearbyMode&&valid?nearbySurface(coords,data,getViva):[],[nearbyMode,valid,coords,data,getViva]);

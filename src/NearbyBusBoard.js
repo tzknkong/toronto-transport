@@ -3,6 +3,7 @@ import React,{useEffect,useMemo,useState} from 'react';
 import {AppState,Linking,Pressable,StyleSheet,Text,View} from 'react-native';
 import {covers,liveIDs,liveTerminal,scheduleAt,toronto,vivaDepartures,vivaLiveStop,vivaLiveTerminal} from './router';
 import {nearbyTtcBoard,nearbyVivaBoard} from './feeds';
+import {startFeedCycle} from './feedCycle.mjs';
 import {arrivalBoard} from './arrivalBoard';
 import {nearbyBusRows} from './nearbyBusRows.mjs';
 import CompactArrivalRow from './CompactArrivalRow';
@@ -21,38 +22,26 @@ export default function NearbyBusBoard({data,stops,onStop,onRoute,renderSave,reg
   viva:[...new Set([...vivaStops.values()].slice(0,48).flatMap(s=>s?[s.id]:[]))],
  }),[ttcIDs,vivaStops]);
  useEffect(()=>{
-  let active=true;
-  const jobs={};
-  function tick(force=false){
-   if(AppState.currentState==='background'||AppState.currentState==='inactive')return;
-   setStamp(Date.now());
-   for(const [agency,load] of [['ttc',nearbyTtcBoard],['viva',nearbyVivaBoard]]){
-    if(!ids[agency].length||jobs[agency])continue;
-    jobs[agency]=load(ids[agency],force).catch(()=>null).then(response=>{if(active){
-     setStamp(Date.now());
-     setResult(prev=>({...prev,[agency]:{response,ids}}));
-    }}).finally(()=>{delete jobs[agency]});
-   }
-   return Promise.allSettled(Object.values(jobs));
-  }
-  tick();const fetchTimer=setInterval(tick,30000),clockTimer=setInterval(()=>{
-   if(AppState.currentState!=='background'&&AppState.currentState!=='inactive')setStamp(Date.now());
-  },12000);
-  const sub=AppState.addEventListener('change',s=>{if(s==='active')tick()});
-  const remove=registerRefresh?.(tick);
-  return ()=>{active=false;clearInterval(fetchTimer);clearInterval(clockTimer);sub.remove();remove?.()};
+  if(!ids.ttc.length&&!ids.viva.length)return;
+  return startFeedCycle({app:AppState,poll:30000,heartbeat:12000,clock:setStamp,register:registerRefresh,
+   load:async (force,publish)=>{
+    await Promise.all([['ttc',nearbyTtcBoard],['viva',nearbyVivaBoard]].filter(([agency])=>ids[agency].length)
+     .map(async ([agency,load])=>publish([agency,await load(ids[agency],force).catch(()=>null)])));
+   },
+   commit:([agency,response],ms)=>{setResult(prev=>({...prev,[agency]:{ids,response}}));setStamp(ms)}
+  });
  },[ids,registerRefresh]);
- useEffect(()=>setPage(0),[stops]);
+  useEffect(()=>setPage(0),[stops]);
  const [day,minute]=toronto(new Date(stamp));
- const byId=useMemo(()=>{
-  const all={};
-  for(const agency of ['ttc','viva']){
-   const m=all[agency]=new Map(),entry=result?.[agency],x=entry?.ids===ids?entry.response:null;
-   if(!x||Math.abs(stamp/1000-x.updated)>180)continue;
-   for(const row of x.rows){const list=m.get(row.id)??[];list.push(row);m.set(row.id,list)}
+ const byId=useMemo(()=>Object.fromEntries(['ttc','viva'].map(agency=>{
+  const entry=result?.[agency],map=new Map();
+  const response=entry?.ids===ids?entry.response:null;
+  for(const row of response?.rows??[]){
+   const list=map.get(row.id)??[];list.push(row);map.set(row.id,list);
   }
-  return all;
- },[result,ids,stamp]);
+  return [agency,{map,updated:response?.updated}];
+ })),[result,ids]);
+ const arrivalsAt=(agency,id)=>Math.abs(stamp/1000-byId[agency].updated)<=180?byId[agency].map.get(id)??[]:[];
  const rows=useMemo(()=>{
   const all=[],seen=new Set(),ttcCovered=covers(data,day);
   // Only build enough rows for the requested page plus one lookahead.
@@ -62,8 +51,8 @@ export default function NearbyBusBoard({data,stops,onStop,onRoute,renderSave,reg
        .map(x=>ttcCovered?x:{...x,scheduled:[]}):vivaDepartures(stop,minute,day,true)??[];
    const v=vivaStops.get(stop.key);
    const labels=ttc?Object.fromEntries(stop.routes.map(r=>[r,data.routes[r]?.[0]??r])):{};
-   const predictions=ttc?(ttcIDs.get(stop.key)??[]).flatMap(id=>byId.ttc.get(id)??[]):
-    (byId.viva.get(v?.id)??[]).filter(r=>Object.hasOwn(v?.labels??{},r.route))
+   const predictions=ttc?(ttcIDs.get(stop.key)??[]).flatMap(id=>arrivalsAt('ttc',id)):
+    arrivalsAt('viva',v?.id).filter(r=>Object.hasOwn(v?.labels??{},r.route))
      .map(r=>({...r,route:'viva:'+r.route,rawRoute:r.route}));
    if(v)for(const [r,label] of Object.entries(v.labels))labels['viva:'+r]=label;
    const destination=ttc?liveTerminal:r=>vivaLiveTerminal({...r,route:r.rawRoute});

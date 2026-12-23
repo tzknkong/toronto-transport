@@ -7,7 +7,9 @@ const state=[],refs=[],effects=[];
 const finch=[43.7809,-79.415,'Finch Station'];
 const sample={key:'viva:9769',code:'9769',name:'Finch GO Bus Terminal Platform 2',labels:['blue','blue B'],point:finch.slice(0,2),meters:143,agency:'Viva'};
 const directory=Array.from({length:12},(_,i)=>({key:'TTC:'+i,route:String(501+i),type:'Streetcar',name:'Streetcar '+i,agency:'TTC'}));
-const ctx={busDirectory:()=>directory,filterBusDirectory:(rows,q)=>q?rows.filter(r=>r.route===q):rows,busDirectoryDirections:()=>[],
+const savedBusLabels=vm.runInNewContext(fs.readFileSync('src/savedBusLabel.mjs','utf8').replace(/^export /gm,'')+'\nsavedBusLabels');
+const ctx={savedBusLabels,AppState:{currentState:"active"},directoryTerminalCandidates:()=>[],chooseDirectoryArrival:()=>({times:[]}),
+ startFeedCycle:({onStart})=>{onStart?.();return ()=>{}},busDirectory:()=>directory,filterBusDirectory:(rows,q)=>q?rows.filter(r=>r.route===q):rows,busDirectoryDirections:()=>[],
  CompactArrivalRow:'compact-arrival',GoogleBusMap:'google-map',googleBusMapEnabled:()=>false,MapStopSheet:'map-stop-sheet',mapBusStops:()=>[],useBusBoards:()=>({ms:Date.now()}),busFromArrival:(...args)=>args.at(-1)===true?[]:null,liveIDs:()=>[],routeLabel:r=>r,
  scheduleAt:()=>Array.from({length:8},(_,i)=>({route:String(101+i),terminal:'Public terminus '+(i+1),scheduled:[730+i]})),
  arrivalBoard:(live,scheduled)=>[...live,...scheduled],React,StyleSheet:{create:x=>x},Platform:{OS:'android'},console,RefreshControl:'pull-refresh',
@@ -28,11 +30,12 @@ const ctx={busDirectory:()=>directory,filterBusDirectory:(rows,q)=>q?rows.filter
 const code=transformSync(fs.readFileSync('src/TransitApp.js','utf8').replace(/^import .*$/gm,'').replace(/^export default /gm,''),{
  configFile:false,babelrc:false,plugins:['@babel/plugin-transform-react-jsx']
 }).code;
-const view=vm.runInNewContext(code+'\nMain',ctx);
+const {Main:view,SurfaceDirectoryRows}=vm.runInNewContext(code+'\n({Main,SurfaceDirectoryRows})',ctx);
 function render(){slot=0;effects.length=0;return view()}
 function find(node,test){
  if(node==null||typeof node==='boolean')return null;
  if(test(node))return node;
+ if(node.type===SurfaceDirectoryRows)return find(SurfaceDirectoryRows(node.props),test);
  if(Array.isArray(node)){for(const x of node){const hit=find(x,test);if(hit)return hit}return null}
  if(typeof node==='object')return find(node.props?.children,test);
  return null;
@@ -55,7 +58,7 @@ assert.ok(find(routes(''),n=>n.type==='compact-arrival'&&n.props.route==='501'))
 const stopResults=routes('123');
 find(stopResults,n=>n.props?.rows?.[0]?.i===0).props.onPick({name:'Finch Station',i:0});
 tree=render();
-const closeBus=effects.find(fn=>fn.toString().includes('setSched(scheduleAt'))();tree=render();
+const closeBus=effects.find(fn=>fn.toString().includes('if (!surfaceKey)'))();tree=render();
 assert.ok(find(tree,n=>n.type==='compact-arrival'&&n.props.route==='101'&&n.props.times[0].minutes>=0));
 assert.equal(find(tree,n=>n.props?.label==='Search stops or routes'),null);
 assert.equal(find(tree,n=>n.props?.label==='Finch'),null);

@@ -171,6 +171,11 @@ export function filterBusDirectory(rows,query){
 export function busDirectoryDirections(item){
  return busFromArrival(item.agency,item.id,[],null,null,'directory');
 }
+// The All routes board uses only the published departure terminal of each branch.
+// GPS is intentionally irrelevant here; Nearby has its own stop discovery.
+export function directoryTerminalCandidates(item){
+ return busDirectoryDirections(item).map(m=>({...m,distance:0}));
+}
 export function busFromArrival(agency,route,ids,prediction,terminal,options=false){
  const c=catalogue(),isTtc=agency==='TTC',routeID=raw(route);
  const key=isTtc?routeID:(agency==='Viva'?'viva:':'yrt:')+routeID;

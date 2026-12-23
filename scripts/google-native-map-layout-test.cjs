@@ -1,7 +1,9 @@
 
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm'),React=require('react');
 const {transformSync}=require('@babel/core');
-const ctx={React,memo:f=>f,MapView:'native-map',View:'v',Marker:'marker',Polyline:'line',Text:'text',Pressable:'button',StyleSheet:{create:x=>x},
+const busPointerSide=vm.runInNewContext(fs.readFileSync('src/busPointerSide.mjs','utf8').replace('export function','function')+'\nbusPointerSide');
+const busPointer=vm.runInNewContext(fs.readFileSync('src/busPointer.js','utf8').replace(/^import .*$/gm,'').replace('export const','const')+'\nbusPointer',{busPointerSide,require:v=>v});
+const ctx={busPointer,React,memo:f=>f,MapView:'native-map',View:'v',Marker:'marker',Polyline:'line',Text:'text',Pressable:'button',StyleSheet:{create:x=>x},
  require:v=>v,railPoint:()=>[43.7,-79.4],stationTitle:s=>s[0],PROVIDER_GOOGLE:'google',useCallback:f=>f,useEffect(){},useMemo:f=>f(),useRef:x=>({current:x}),useState:x=>[x,()=>{}],
  mapCoordinate:([latitude,longitude])=>({latitude,longitude}),routeGeometry:()=>({path:[{latitude:43.7,longitude:-79.4}],stations:[],initialRegion:{latitude:43.7,longitude:-79.4,latitudeDelta:.1,longitudeDelta:.1}}),
 };
@@ -33,7 +35,8 @@ for(const f of ['GoogleTrainMap','GoogleBusMap']){
  assert.equal(typeof native.props.onMapLoaded,'function');
  const marker=native.props.children.flat(Infinity).find(o=>o?.type==='marker'&&o.props.image);
  assert.ok(marker,'vehicle marker is rendered with a sample feed position');
- assert.equal(marker.props.image,f==='GoogleTrainMap'?'./map-icons/train-estimate.png':'./map-icons/bus.png');
+ assert.equal(marker.props.image,f==='GoogleTrainMap'?'./map-icons/train-estimate.png':'./map-icons/bus-east.png');
+ if(f==='GoogleBusMap'){assert.equal(marker.props.anchor.x,1/52);assert.equal(marker.props.coordinate.latitude,43.7);assert.equal(marker.props.coordinate.longitude,-79.4);assert.equal(marker.props.tracksViewChanges,false);}
  assert.equal(marker.props.pinColor,undefined,'use the vehicle artwork, not a Google pin');
  if(f==='GoogleBusMap'){
   const pin=native.props.children.flat(Infinity).find(o=>o?.props?.identifier==='plan-destination');

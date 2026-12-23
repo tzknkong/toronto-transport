@@ -3,7 +3,7 @@ import {ActivityIndicator,AppState,BackHandler,NativeModules,Keyboard,Linking,Pl
 import {SafeAreaProvider,SafeAreaView} from 'react-native-safe-area-context';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Location from 'expo-location';
-import {accessStops,EMPTY_POINT,areas,clock,covers,dist,flags,getPlannerData,grouped,idx,liveClock,liveIDs,liveTerminal,neighbors,plan,routeLabel,scheduleAt,searchStops,surfaceStop,toronto,useDate,vivaStops,searchViva} from './router';
+import {accessStops,EMPTY_POINT,areas,clock,covers,dist,flags,getPlannerData,grouped,idx,laterBoardings,liveClock,liveIDs,liveTerminal,neighbors,plan,routeLabel,scheduleAt,searchStops,surfaceStop,toronto,useDate,vivaStops,searchViva} from './router';
 import {roadBoard,stopBoard,yrtTripFeed} from './feeds';
 import RailScreen from './RailScreen';
 import NearbyBusBoard from './NearbyBusBoard';
@@ -13,12 +13,15 @@ import BusPage,{ArrivalTimes} from './BusPage';
 import GoogleBusMap,{googleBusMapEnabled} from './GoogleBusMap';
 import MapStopSheet from './MapStopSheet';
 import FavoriteStar from './FavoriteStar';
+import DirectionChoice from './DirectionChoice';
 import CompactArrivalRow from './CompactArrivalRow';
-import {agencyOf,busArrivals,widgetDepartureTimes,rawBusID,routeStopID,stopIDOf,stopKeyOf,stopOf} from './busDetail';
+import {agencyOf,busArrivals,chooseDirectoryArrival,widgetDepartureTimes,rawBusID,routeStopID,stopIDOf,stopKeyOf,stopOf} from './busDetail';
 import {useBusBoards} from './useBusBoards';
-import {busDirectory,busDirectoryDirections,widgetPatterns,filterBusDirectory,busFromArrival,busRouteLayers,journeyKey,mapBusStops,withLiveYrt} from './busRoutes';
+import {startFeedCycle} from './feedCycle.mjs';
+import {busDirectory,busDirectoryDirections,directoryTerminalCandidates,widgetPatterns,filterBusDirectory,busFromArrival,busRouteLayers,journeyKey,mapBusStops,withLiveYrt} from './busRoutes';
 import {readSavedBuses,saveBusRecord,savedBusMap,changeSavedBuses} from './savedBuses.mjs';
 import StartupScreen from './StartupScreen';
+import {savedBusLabels} from './savedBusLabel.mjs';
 import SponsorBanner,{useSponsorPlacement} from './SponsorBanner';
 import {addressMatches} from './streetMap';
 import {arrivalBoard} from './arrivalBoard';
@@ -35,7 +38,6 @@ const legColors=['#195bc1','#9e3c17','#6550aa'];
 const ink='#102844',sky='#a9d5ff',border='#d6e3f0',muted='#435a72',paper='#f1f6fc',white='#fff';
 const colors={low:['#def3df','#175b32','Low impact'],medium:['#fff0bd','#684700','Medium impact'],high:['#ffe2df','#84251f','High impact']};
 const tabs=[['near','◎','Arrivals'],['plan','↔','Plan'],['saved','☆','Saved'],['roads','≋','Roads']];
-const crowd=['Empty','Many seats','Few seats','Standing room','Crowded','Full','Not boarding','Occupancy unknown','Not boarding'];
 const PREFIX='ttc.fav.v1';
 const ARRIVALS_PAGE_SIZE=6;
 const BUS_PREFIX='toronto-next.saved-buses.v1';
@@ -56,10 +58,63 @@ function Field({value,onChangeText,placeholder,label,hideLabel=false,onFocus,onS
 function Options({rows,onPick,compact=false}){
  return <View style={S.options}>{rows.length?rows.map((r,i)=><Pressable key={(r.route??r.i)+':'+i} accessibilityRole="button" style={[S.option,compact&&S.mapOption]} onPress={()=>onPick(r)}><Text style={S.strong}>{r.name}</Text>{r.route?<Sub>Route · Jump to its nearest stop</Sub>:r.agency&&<Sub>{r.agency}{r.estimate?' · Approx. pin':''}</Sub>}</Pressable>):<Sub>No matches. Try the street name and number, or a stop.</Sub>}</View>
 }
+function SurfaceDirectoryRows({rows,data,registerRefresh,openRoute}){
+ const key=rows.map(r=>r.key).join('|');
+ // Only query the visible page and reuse the existing agency feed.
+ const boards=useMemo(()=>rows.map(item=>{
+  const candidates=directoryTerminalCandidates(item).map(match=>{
+   const record=saveBusRecord(match.graph,match.leg,match.name,match.terminal);
+   if(!record)return null;
+   const focus=savedBusMap(record,busRouteLayers,routeColor);
+   return focus?{record,focus,distance:match.distance}:null;
+  }).filter(Boolean);
+  return {item,candidates};
+ }),[key]);
+ const records=useMemo(()=>boards.flatMap(x=>x.candidates.map(c=>c.record)),[boards]);
+ const result=useBusBoards(records,registerRefresh);
+ const indexed=useMemo(()=>{
+  const out=new Map();
+  for(const agency of ['TTC','YRT']){
+   const board=result[agency]?.board;if(!board)continue;
+   for(const row of board.rows){
+    const k=agency+'|'+row.route+'|'+row.id,entry=out.get(k)??{updated:board.updated,rows:[]};
+    entry.rows.push(row);out.set(k,entry);
+   }
+  }
+  return out;
+ },[result.TTC?.board,result.YRT?.board]);
+ return <>
+  <Sub>Departures from route terminals</Sub>
+  {boards.map(({item,candidates})=>{
+   const etaFor=(c,horizon)=>busArrivals(c.record,c.focus,indexed.get(agencyOf(c.record)+'|'+rawBusID(c.record.route)+'|'+stopIDOf(c.record)),result.ms,data,horizon);
+   let {chosen,times}=chooseDirectoryArrival(candidates,etaFor);
+   const record=chosen?.record;
+   const [,minute]=toronto(new Date(result.ms));
+   times=times.map(t=>t.minutes>180?{...t,label:(minute+t.minutes>=1440?'Tomorrow ':'')+clock(minute+t.minutes)}:t);
+   const tag=times.length?(times.every(t=>t.live)?'Live':times.some(t=>t.live)?'Live + sched.':'Scheduled'):'No ETA';
+   return <CompactArrivalRow key={item.key} route={item.route} name={item.name}
+    destination={record?'To '+savedDestination(record.terminal):undefined}
+    stop={record?'From '+savedStop(stopOf(record)[2]):item.agency+' '+item.type.toLowerCase()}
+    times={times} tag={tag} color={item.agency==='TTC'?'#194c37':'#205482'}
+    accessibilityLabel={'Open '+item.agency+' '+item.route+' route'} onPress={()=>openRoute(item)}/>;
+  })}
+ </>;
+}
+// Keep transient drag state local: the trip results, arrivals and search state
+// must not re-render on every pointer movement.
+function PlanMapResize({large,small,expanded,onChange,blocked,renderMap}){
+ const [drag,setDrag]=useState(null);
+ const base=expanded&&!blocked?small:large;
+ const height=blocked?base:Math.min(large,Math.max(small,base+(drag??0)));
+ return <>
+  {renderMap(height)}
+  {!blocked&&<TripSheetHandle expanded={expanded} onChange={onChange} onDrag={setDrag}/>}
+ </>;
+}
 function Main(){
  const [date,setDate]=useState(()=>timestamp()[0]),[data,setData]=useState(null),[loadError,setLoadError]=useState(false),[loadAttempt,setLoadAttempt]=useState(0);
  const [tab,setTab]=useState('near'),[arrivalMode,setArrivalMode]=useState('rail'),[anchor,setAnchor]=useState(areas.finch),[i,setI]=useState(null),[route,setRoute]=useState(''),[q,setQ]=useState(''),[searching,setSearching]=useState(false);
- const [where,setWhere]=useState(''),[now,setNow]=useState(0),[sched,setSched]=useState([]),[live,setLive]=useState([]),[liveState,setLiveState]=useState(''),[refresh,setRefresh]=useState(0);
+ const [now,setNow]=useState(0),[surfaceBoard,setSurfaceBoard]=useState(null),[refresh,setRefresh]=useState(0);
  const [favorites,setFavorites]=useState({}),[from,setFrom]=useState({name:'',i:null}),[to,setTo]=useState({name:'',i:null}),[fast,setFast]=useState(true),[plans,setPlans]=useState([]),[planStatus,setPlanStatus]=useState(''),[showPick,setShowPick]=useState(null);
  const [roads,setRoads]=useState([]),[roadState,setRoadState]=useState('');
  const [alarm,setAlarm]=useState(null),[alarmStatus,setAlarmStatus]=useState(''),[alarmBusy,setAlarmBusy]=useState(false),[ride,setRide]=useState(null);
@@ -71,7 +126,7 @@ function Main(){
  const scroll=useRef(null),savedLoad=useRef(false),planGeneration=useRef(0);
  const [planLocating,setPlanLocating]=useState(false),gpsGeneration=useRef(0);
  const [nearbyMode,setNearbyMode]=useState(false),[nearbyPoint,setNearbyPoint]=useState(null),[selectedRail,setSelectedRail]=useState(null),[surfaceFromNearby,setSurfaceFromNearby]=useState(false);
- const tabHistory=useRef([]),stopHistory=useRef([]),nearbyFromStop=useRef(null),surfaceTab=useRef(null),surfaceLocate=useRef(0);
+ const tabHistory=useRef([]),stopHistory=useRef([]),nearbyFromStop=useRef(null),surfaceTab=useRef(null);
  const [pulling,setPulling]=useState(false);
  const refreshers=useRef(new Set()),pullBusy=useRef(false);
  const registerRefresh=useRef(fn=>{refreshers.current.add(fn);return ()=>refreshers.current.delete(fn)}).current;
@@ -84,7 +139,7 @@ function Main(){
  }
  const [devicePoint,setDevicePoint]=useState(null),[routeChoice,setRouteChoice]=useState(null),[details,setDetails]=useState(false);
  const [vivaDirectory,setVivaDirectory]=useState(null);
- const [tripGraph,setTripGraph]=useState(null),[focusedLeg,setFocusedLeg]=useState(null),[sheetExpanded,setSheetExpanded]=useState(false),[sheetDrag,setSheetDrag]=useState(null);
+ const [tripGraph,setTripGraph]=useState(null),[focusedLeg,setFocusedLeg]=useState(null),[sheetExpanded,setSheetExpanded]=useState(false);
  const getViva=useMemo(()=>vivaDirectory?(point,limit,max)=>directoryNearby(vivaDirectory,point,limit,max):vivaStops,[vivaDirectory]);
  const [vivaArrival,setVivaArrival]=useState(null),[vivaPin,setVivaPin]=useState(null);
  const singleViva=useMemo(()=>{const stop=tab==='plan'?vivaPin:vivaArrival;return stop?[stop]:[]},[tab,vivaPin,vivaArrival]);
@@ -107,36 +162,33 @@ function Main(){
   return()=>{flag=false;clearInterval(timer);s.remove()}
  },[]);
  useEffect(()=>{if(savedLoad.current)AsyncStorage.setItem(PREFIX,JSON.stringify(favorites)).catch(()=>{})},[favorites]);
+ const surfaceKey=tab==='near'&&arrivalMode==='surface'&&!vivaArrival&&data?.stops[i]?
+  JSON.stringify([data.stops[i][0],route]):null;
+ const currentBoard=surfaceKey&&surfaceBoard?.key===surfaceKey?surfaceBoard:null;
+ const live=currentBoard?.rows??[],sched=currentBoard?.schedule??[];
+ const liveState=surfaceKey&&surfaceBoard?.key===surfaceKey?surfaceBoard.status:'';
  useEffect(()=>{
-  if(!data||i===null||!data.stops[i]||vivaArrival||(tab!=='near'||arrivalMode!=='surface'))return;
-  let open=true,job;
+  if(!surfaceKey)return;
   const ids=liveIDs(data.stops[i]);
-  const load=force=>{
-   if(job)return job;
-   const [day,t]=timestamp();setNow(t);setSched(scheduleAt(i,t,day,route));setLiveState(ids.length?'pending':'none');
-   if(!ids.length){setLive([]);return}
-   job=stopBoard(ids,force).then(r=>{if(open){setLive(r.rows);setLiveState('ok')}})
-    .catch(()=>{if(open){setLive([]);setLiveState('error')}}).finally(()=>{job=null});
-   return job;
-  };
-  setLive([]);load(false);const unregister=registerRefresh(load);
-  return()=>{open=false;unregister()}
- },[data,i,route,refresh,tab,arrivalMode,vivaArrival,registerRefresh]);
+  const save=(rows,status)=>setSurfaceBoard(prev=>({...prev,key:surfaceKey,rows,status}));
+  return startFeedCycle({app:AppState,register:registerRefresh,
+   onStart:()=>{
+    const [day,t]=timestamp();setNow(t);
+    setSurfaceBoard(prev=>({key:surfaceKey,schedule:scheduleAt(i,t,day,route),rows:prev?.key===surfaceKey?prev.rows:[],status:ids.length?'pending':'none'}));
+   },
+   load:force=>ids.length?stopBoard(ids,force):null,
+   commit:value=>save(value?.rows??[],ids.length?'ok':'none'),onError:()=>save([],'error')
+  });
+ },[data,i,route,refresh,surfaceKey,registerRefresh]);
  useEffect(()=>{
   if(tab!=='roads')return;
-  let open=true,job;
-  const load=force=>{
-   if(job)return job;
-   setRoadState('pending');
-   job=roadBoard(force).then(rows=>{
-    if(open){setRoads(rows.map(x=>[dist(anchor[0],anchor[1],x[0],x[1]),x]).filter(([d])=>d<=2500).sort((a,b)=>a[0]-b[0]).slice(0,18));setRoadState('ok')}
-   }).catch(()=>{if(open)setRoadState('error')}).finally(()=>{job=null});
-   return job;
-  };
-  setRoads([]);load(false);const unregister=registerRefresh(load);
-  return()=>{open=false;unregister()}
+  setRoads([]);
+  return startFeedCycle({app:AppState,register:registerRefresh,load:roadBoard,onStart:()=>setRoadState('pending'),
+   commit:rows=>{setRoads(rows.map(x=>[dist(anchor[0],anchor[1],x[0],x[1]),x]).filter(([d])=>d<=2500).sort((a,b)=>a[0]-b[0]).slice(0,18));setRoadState('ok')},
+   onError:()=>setRoadState('error')
+  });
  },[tab,anchor,registerRefresh]);
- const toTop=()=>scroll.current?.scrollTo({y:0,animated:false});
+  const toTop=()=>scroll.current?.scrollTo({y:0,animated:false});
  function changeBus(record,remove=false){
   if(!committedBuses.current||!record)return Promise.resolve(false);
   const d=stopKeyOf(stopOf(record),record);
@@ -152,14 +204,14 @@ function Main(){
   }).catch(()=>{setSaveError('Could not save changes. Try again.');return false});
   return busWrites.current;
  }
- const go=next=>{if(next===tab)return;if(showPick==='map-to')setShowPick(null);setOpenedBus(null);setArrivalBus(null);setBusChoices([]);surfaceLocate.current++;tabHistory.current.push(tab);if(tabHistory.current.length>16)tabHistory.current.shift();setTab(next);setRide(null);toTop()};
- const resetSurface=()=>{surfaceLocate.current++;setArrivalMode('rail');setVivaArrival(null);setRide(null);setSearching(false);setQ('');setRoute('');setWhere('');setSurfaceFromNearby(false);toTop()};
+ const go=next=>{if(next===tab)return;if(showPick==='map-to')setShowPick(null);setOpenedBus(null);setArrivalBus(null);setBusChoices([]);tabHistory.current.push(tab);if(tabHistory.current.length>16)tabHistory.current.shift();setTab(next);setRide(null);toTop()};
+ const resetSurface=()=>{setArrivalMode('rail');setVivaArrival(null);setRide(null);setSearching(false);setQ('');setRoute('');setSurfaceFromNearby(false);toTop()};
  const snapshotStop=()=>({anchor,i,route,q:searching?'':q,vivaArrival,surfaceFromNearby,nearbyMode});
  const rememberStop=()=>{stopHistory.current.push(snapshotStop());if(stopHistory.current.length>16)stopHistory.current.shift()};
  function restoreStop(p){
-  surfaceLocate.current++;setArrivalMode('surface');setAnchor(p.anchor);setI(p.i);setRoute(p.route);
+  setArrivalMode('surface');setAnchor(p.anchor);setI(p.i);setRoute(p.route);
   setQ(p.q);setVivaArrival(p.vivaArrival);setSurfaceFromNearby(p.surfaceFromNearby);setNearbyMode(p.nearbyMode);
-  setRide(null);setSearching(false);setWhere('');toTop();
+  setRide(null);setSearching(false);toTop();
  }
  function leaveSurface(){
   stopHistory.current=[];const origin=surfaceTab.current;surfaceTab.current=null;resetSurface();
@@ -207,7 +259,7 @@ function Main(){
  function select(n,r='',record=true,nextAnchor=anchor){
   if(tab!=='near'){surfaceTab.current=tab;stopHistory.current=[]}
   else if(record&&arrivalMode==='surface'&&(vivaArrival||n!==i||r!==route||nextAnchor!==anchor))rememberStop();
-  surfaceLocate.current++;setWhere('');
+
   setArrivalMode('surface'); setVivaArrival(null); setI(n);setRoute(r);setRide(null);setSearching(false);
   if(tab!=='near')go('near');
  }
@@ -219,20 +271,9 @@ function Main(){
   }else{setQ('');select(stop.i,stop.route??'',false)}
   scroll.current?.scrollTo({y:0,animated:false});
  }
- function move(a){const hits=vicinity(a);select(hits[0]?.[0]??null,'',true,a);setAnchor(a)}
  function pickViva(stop){
   if(vivaArrival?.key!==stop.key)rememberStop();
-  surfaceLocate.current++;setWhere('');setVivaArrival(stop);setSearching(false);setQ(stop.name);toTop()
- }
- async function locate(){
-  const token=++surfaceLocate.current;const origin=snapshotStop();setWhere('Locating…');
-  try{
-   if(!(await Location.requestForegroundPermissionsAsync()).granted)throw Error();
-   const p=await Location.getCurrentPositionAsync({accuracy:Location.Accuracy.High});
-   if(token!==surfaceLocate.current)return;
-   const point=[p.coords.latitude,p.coords.longitude];if(!point.every(Number.isFinite))throw Error();
-   nearbyFromStop.current={...origin,history:[...stopHistory.current],surfaceTab:surfaceTab.current};stopHistory.current=[];surfaceTab.current=null;resetSurface();setNearbyPoint(point);setNearbyMode(true);
-  }catch{if(token===surfaceLocate.current)setWhere('Location unavailable. Search by stop.')}
+  setVivaArrival(stop);setSearching(false);setQ(stop.name);toTop()
  }
  const keyOf=(st,r)=>(st[1]||st[2])+'|'+r;
  function toggle(st,r=''){
@@ -302,7 +343,7 @@ function Main(){
    const graph=withLiveYrt(planner,service,d,t,nowMs);
    if(!covers(graph,d))return setPlanStatus('No current trips to show.');
    if(!accessStops(a,graph).length||!accessStops(b,graph).length)return setPlanStatus('No boardable route found near this start or destination.');
-   const x=plan(a,b,t,d,graph,true).map(p=>({...p,date:d,id:journeyKey(p)}));
+   const x=plan(a,b,t,d,graph,true).map(p=>({...p,date:d,id:journeyKey(p),later:laterBoardings(p.legs[0],d,graph)}));
    setTripGraph(graph);setPlans(x);setPlanStatus(x.length?'':'No upcoming trips found. Try the regional planner below.');
   }catch{setPlanStatus('Couldn’t find trips. Try again.')}
  }
@@ -405,6 +446,7 @@ function Main(){
   onRoute={tab==='near'?openNearbyRoute:undefined} renderSave={tab==='near'?row=>saveAtArrival(matchesNearby(row)):undefined} single/>}
 
  const st=data&&i!==null?data.stops[i]:null,needsUpdate=data&&!covers(data,date);
+ const planMinute=tab==='plan'?timestamp()[1]:null;
  const sorted=plans.filter(x=>x.date===date).sort(fast?(a,b)=>a.t-b.t||a.rides-b.rides:(a,b)=>a.rides-b.rides||a.t-b.t);
  const chosenTrip=sorted.find(x=>x.id===routeChoice)||sorted[0];
  const mapGraph=tripGraph??planner,chosenLeg=focusedLeg==null?null:chosenTrip?.legs[focusedLeg];
@@ -450,6 +492,7 @@ function Main(){
   }
   return [...stops.values()];
  },[chosenTrip,mapGraph]);
+ const savedLabels=useMemo(()=>savedBusLabels(savedBuses??[]),[savedBuses]);
  const savedFocuses=useMemo(()=>new Map((savedBuses??[]).map(r=>[r.key,savedBusMap(r,busRouteLayers,routeColor)])),[savedBuses]);
  useEffect(()=>{
   if(Platform.OS!=='android'||!savedBuses||!NativeModules.ArrivalWidget)return;
@@ -496,9 +539,7 @@ function Main(){
   if(!shown.length&&!ttc.length&&!viva.length)return hasRailMatches?null:<Sub>No matching route or stop.</Sub>;
   return <View style={S.directory}>
    {!!shown.length&&<><H>Bus &amp; Streetcar</H>
-    {shown.map(item=><CompactArrivalRow key={item.key} route={item.route} name={item.name}
-     stop={item.agency+' '+item.type.toLowerCase()} showTimes={false} color={item.agency==='TTC'?'#194c37':'#205482'}
-     accessibilityLabel={'Open '+item.agency+' '+item.route+' route'} onPress={()=>openRoute(item)}/>)}
+    <SurfaceDirectoryRows rows={shown} data={data} registerRefresh={registerRefresh} openRoute={openRoute}/>
     {!text&&total>1&&<View style={S.arrivalsPager}>
      <B label="Previous" a11y="Previous route directory page" disabled={page===0} onPress={()=>setDirectoryPage(page-1)}/>
      <Sub>Page {page+1} of {total}</Sub>
@@ -569,8 +610,7 @@ function Main(){
  {tab==='plan'&&planner&&!routeMap&&!mapRoute&&(()=>{
   const large=Math.max(265,Math.min(510,screenH*.55));
   const small=Math.max(165,Math.min(295,screenH*.32));
-  const base=sheetExpanded&&!mapStop?small:large;
-  const h=mapStop?base:Math.min(large,Math.max(small,base+(sheetDrag??0)));
+
   const destinationPoint=to.point??(to.i!=null?planner.stops[to.i]?.slice(3,5):null);
   const onMapPoint=selectingDestination?selectMapDestination:undefined;
   const nearbyPins=showMapStops&&!chosenTrip?mapBusStops:undefined;
@@ -601,14 +641,13 @@ function Main(){
    {planMapFailed&&<View style={{alignSelf:'flex-end',marginTop:6}}>
     <B label="Retry map" onPress={()=>setPlanMapFailed(false)}/>
    </View>}</>;
-  return <View style={S.mapShell}>{googleBusMapEnabled()&&!planMapFailed?
+  return <PlanMapResize large={large} small={small} expanded={sheetExpanded} blocked={!!mapStop} onChange={setSheetExpanded} renderMap={h=><View style={S.mapShell}>{googleBusMapEnabled()&&!planMapFailed?
    <GoogleBusMap height={h} center={anchor.slice(0,2)} gps={devicePoint} paths={planPaths} getStops={nearbyPins} tripStops={planKeyStops}
     onStop={openMapStop} onMapPoint={onMapPoint} destinationPoint={destinationPoint} destinationName={to.name} selectedStop={mapStop} onUnavailable={()=>setPlanMapFailed(true)}>{searchControls}</GoogleBusMap>:
    <TripMap height={h} graph={mapGraph} from={from} to={to} trip={chosenTrip} ridePaths={planPaths} gps={devicePoint} locate={usePlanLocation}
     onStop={openMapStop} onMapPoint={onMapPoint} getStops={nearbyPins} showNearbyStops={!!nearbyPins}>{searchControls}</TripMap>}
-  </View>;
+  </View>}/>;
  })()}
- {tab==='plan'&&planner&&!routeMap&&!mapRoute&&!mapStop&&<TripSheetHandle expanded={sheetExpanded} onChange={setSheetExpanded} onDrag={setSheetDrag}/>}
  <ScrollView ref={scroll} style={S.scroll} contentContainerStyle={S.content} keyboardShouldPersistTaps="handled"
   refreshControl={(tab==='near'||tab==='roads'||tab==='saved'||!!routeMap)&&Platform.OS!=='web'&&RefreshControl?<RefreshControl refreshing={pulling} onRefresh={pullToRefresh} tintColor={ink} colors={[ink]}/>:undefined}>
  {tab!=='near'&&tab!=='plan'&&!openedBus&&<Text accessibilityRole="header" style={S.pageTitle}>{labels[tab]}</Text>}
@@ -625,12 +664,12 @@ function Main(){
   renderBusSave={row=>saveAtArrival(matchesNearby(row))} renderSurfaceDirectory={renderSurfaceDirectory} selected={selectedRail} select={setSelectedRail}
   onScrollTop={()=>scroll.current?.scrollTo({y:0,animated:false})}/>}
  {tab==='near'&&busChoices.length>0&&<Card>
-  <H>Choose a direction</H>
+  <H>{busChoices[0].name} {String(busChoices[0].graph.routes[busChoices[0].leg.r]?.[1]||'').replace(/^\d+\s*/,'')}</H>
+  <Sub>Choose a direction</Sub>
   {!!saveError&&<Sub>{saveError}</Sub>}
-  {busChoices.map((option,i)=><View key={i} style={S.line}>
-   <B label={'To '+option.terminal} onPress={()=>chooseArrivalBus(option)} style={{flex:1}}/>
-   {saveArrival(arrivalRecord(option))}
-  </View>)}
+  {busChoices.map(option=><DirectionChoice key={option.direction+'|'+option.terminal+'|'+option.graph.stops[option.leg.arr]?.[0]} option={option}
+   onPress={()=>chooseArrivalBus(option)} action={saveArrival(arrivalRecord(option))}/>)}
+  <Text style={S.cap}>Route previews · North up</Text>
  </Card>}
  {tab==='near'&&arrivalBus&&arrivalMap&&<Card>
   <View style={S.line}><View style={{flex:1}}><H>{arrivalBus.name}</H><Sub>To {arrivalMap.terminal}</Sub></View>
@@ -643,7 +682,6 @@ function Main(){
     <H>{vivaArrival?.name??st?.[2]??'Bus arrivals'}</H>
     <Sub>Stop #{vivaArrival?.code??st?.[1]??'–'}</Sub>
    </View><B label="Back" a11y="Back to all routes" onPress={leaveSurface}/></View>
-  {!!where&&<Sub>{where}</Sub>}
   {vivaArrival&&<Card><View style={S.line}><View style={{flex:1}}><H>{vivaArrival.name}</H><Sub>Viva | Stop #{vivaArrival.code}</Sub></View>
    <B label="×" a11y="Close Viva stop" onPress={()=>setVivaArrival(null)} style={S.iconBtn}/></View>{renderViva(vivaArrival)}
   </Card>}
@@ -711,21 +749,23 @@ function Main(){
     {chosenTrip&&<>
      <View style={S.chipRow}><B label="Fastest" selected={fast} onPress={()=>{setFast(true);setRouteChoice(null)}}/>
       <B label="Fewest transfers" selected={!fast} onPress={()=>{setFast(false);setRouteChoice(null)}}/></View>
-     {sorted.map(x=><View key={x.id} style={[S.tripOption,x===chosenTrip&&S.tripOptionOn]}>
+     {sorted.map(x=>{
+      const first=x.legs[0],wait=first.dep<planMinute?-1:Math.ceil(first.dep-planMinute),kind=first.live?'estimate':'scheduled';
+      const later=x.later?.map(dep=>Math.ceil(dep-planMinute)).filter(min=>min>Math.max(0,wait))??[];
+      return <View key={x.id} style={[S.tripOption,x===chosenTrip&&S.tripOptionOn]}>
       <Pressable accessibilityRole="button" accessibilityState={{selected:x===chosenTrip}} onPress={()=>{
        setRouteChoice(x.id);setDetails(false);setFocusedLeg(null)
       }} style={S.line}><Text style={S.tripTime}>{Math.ceil(x.t-x.now)} min</Text>
       <View style={{flex:1}}><Text style={S.strong}>{clock(x.legs[0].dep)} – {clock(x.t)}</Text>
        <Sub>{x.legs.some(l=>l.live)?x.legs.every(l=>l.live)?'Live predictions':'Live + scheduled':'Scheduled'}</Sub></View>
       </Pressable>
-      <View style={S.chipRow}>{x.legs.map((l,j)=>rideIsBus(l)?
-       <View key={j} style={S.ridePair}>
-        <View style={[S.rideChip,{backgroundColor:legColors[j]}]}><Text style={S.rideText}>{rideName(l)}</Text></View>
-        <Pressable accessibilityRole="button" accessibilityLabel={'Show full route for '+rideName(l)} onPress={()=>openRide(x,j)} style={S.rideArrow}>
-         <Text style={S.rideArrowText}>{'\u203a'}</Text>
-        </Pressable>
-       </View>:
-       <Text key={j} style={[S.pill,{backgroundColor:legColors[j]}]}>{rideName(l)}</Text>)}</View>
+      <View style={S.chipRow}>{x.legs.map((l,j)=><View key={j} style={S.ridePair}>
+       {rideIsBus(l)?<Pressable accessibilityRole="button" accessibilityLabel={'Show full route for '+rideName(l)} onPress={()=>openRide(x,j)} style={[S.rideChip,{backgroundColor:legColors[j],minHeight:44}]}><Text style={S.rideText}>{rideName(l)}</Text></Pressable>:
+        <Text style={[S.pill,{backgroundColor:legColors[j]}]}>{rideName(l)}</Text>}
+       {j<x.legs.length-1&&<Text style={S.rideArrowText} accessibilityLabel="Transfer">{'\u203a'}</Text>}
+      </View>)}</View>
+      <Text style={S.firstBoarding}>{wait<0?'Departure passed':wait===0?'Due now':'In '+wait+' min'}{wait>=0?' ('+kind+') from '+savedStop(mapGraph.stops[first.board.i][2]):''}</Text>
+      {wait>=0&&later.length>0&&<Text style={S.rideSummary}>Also in {later.join(' and ')} min</Text>}
       {x===chosenTrip&&<>
        {x.legs.map((l,j)=>rideIsBus(l)&&<Text key={j} style={S.rideSummary} numberOfLines={2}>
         {rideName(l)}: {mapGraph.stops[l.board.i][2]} {'\u2192'} {mapGraph.stops[l.arr][2]}
@@ -733,7 +773,7 @@ function Main(){
        {planPaths.some(p=>p.walk)&&<Text style={S.rideSummary}>Dashed line: walk</Text>}
        <B label={details?'Hide steps':'Trip steps'} onPress={()=>setDetails(v=>!v)} style={S.secondary}/>
       </>}
-     </View>)}
+     </View>})}
     </>}
    </>}
    {chosenTrip&&details&&!routeMap&&<>
@@ -760,13 +800,22 @@ function Main(){
   </>:<>
    <H>Buses</H>
    {savedBuses?.length===0&&<Sub>Tap the star on a bus route to save its stop.</Sub>}
-   {savedBuses?.map(bus=><View key={bus.key} style={S.savedRow}>
-    <Pressable accessibilityRole="button" accessibilityLabel={'Open saved bus '+bus.name+' to '+bus.terminal} style={S.savedInfo} onPress={()=>{setOpenedBus(bus);toTop()}}>
-     <Text style={S.savedRoute} numberOfLines={1}>{bus.name}</Text>
-     <Text style={S.savedDestination} numberOfLines={2}>{savedDestination(bus.terminal)}</Text>
-     <Text style={S.savedStop} numberOfLines={1}>{savedStop(bus.stops[bus.board][2])}</Text>
-    </Pressable>{favoriteTimes(bus)}<FavoriteStar saved accessibilityLabel={'Remove '+bus.name+' to '+bus.terminal+' at '+stopOf(bus)[2]} onPress={()=>changeBus(bus,true)}/>
-   </View>)}
+   {savedBuses?.map((bus,i)=>{
+    const label=savedLabels[i],stop=savedStop(stopOf(bus)[2]);
+    const direction=label.directionName?', '+label.directionName:'';
+    return <View key={bus.key} style={S.savedRow}>
+     <Pressable accessibilityRole="button" accessibilityLabel={'Open saved bus '+bus.name+direction+', to '+bus.terminal+', at '+stop}
+      style={S.savedInfo} onPress={()=>{setOpenedBus(bus);toTop()}}>
+      <View style={S.savedRouteHeader}>
+       <Text style={S.savedRoute} numberOfLines={1}>{bus.name}</Text>
+       {!!label.direction&&<Text style={S.savedDirection}>{label.direction}</Text>}
+      </View>
+      <Text style={S.savedDestination} numberOfLines={1}>{label.destination}</Text>
+      {label.showVia&&<Text style={S.savedStop} numberOfLines={1}>via {label.via}</Text>}
+      <Text style={S.savedStop} numberOfLines={1}>{stop}</Text>
+     </Pressable>{favoriteTimes(bus)}<FavoriteStar saved accessibilityLabel={'Remove '+bus.name+' to '+bus.terminal+' at '+stopOf(bus)[2]} onPress={()=>changeBus(bus,true)}/>
+    </View>;
+   })}
    <H>Stops</H>
    {!Object.keys(favorites).length&&<Sub>No saved stops.</Sub>}
    {Object.entries(favorites).map(([k,f])=>{const n=matched(f.stop);return <View key={k} style={S.option}><View style={S.line}>
@@ -798,7 +847,7 @@ const S=StyleSheet.create({
  arrivalsPager:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:6},remindersLink:{alignSelf:'flex-end',paddingVertical:3},
 
  tripOption:{gap:8,paddingVertical:11,paddingHorizontal:8,borderBottomWidth:1,borderColor:border,borderRadius:9},
- ridePair:{flexDirection:'row',alignItems:'center'},rideArrow:{minWidth:44,minHeight:44,alignItems:'center',justifyContent:'center'},rideArrowText:{fontSize:25,fontWeight:'800',color:'#174e9e'},rideSummary:{fontSize:12,color:muted},
+ ridePair:{flexDirection:'row',alignItems:'center'},rideArrow:{minWidth:44,minHeight:44,alignItems:'center',justifyContent:'center'},rideArrowText:{fontSize:25,fontWeight:'800',color:'#174e9e'},rideSummary:{fontSize:12,color:muted},firstBoarding:{fontSize:14,color:ink,fontWeight:'600'},
  tripOptionOn:{backgroundColor:'#eff6ff'},rideChip:{minHeight:34,justifyContent:'center',borderRadius:7,paddingHorizontal:8,paddingVertical:4},
  rideText:{color:white,fontWeight:'800',fontSize:14},routeLegend:{flexDirection:'row',flexWrap:'wrap',gap:12},
  homeLink:{flexDirection:"row",alignItems:"center",gap:8,flex:1,minWidth:0},headerBack:{width:32,minHeight:42,justifyContent:"center",alignItems:"center"},headerArrow:{fontSize:30,fontWeight:"800",color:ink},
@@ -818,7 +867,8 @@ const S=StyleSheet.create({
  stopTools:{flexDirection:'row',alignItems:'center',paddingHorizontal:3,gap:6},
 
  savedRow:{minHeight:66,paddingVertical:7,flexDirection:'row',alignItems:'center',gap:8,borderBottomWidth:StyleSheet.hairlineWidth,borderColor:border},
- savedInfo:{flex:1,minWidth:0,gap:2},savedRoute:{color:ink,fontSize:17,fontWeight:'900'},
+ savedInfo:{flex:1,minWidth:0,gap:2},savedRoute:{flexShrink:1,color:ink,fontSize:17,fontWeight:'900'},
+ savedRouteHeader:{flexDirection:'row',alignItems:'center',gap:6},savedDirection:{color:'#154c90',backgroundColor:'#e5effd',borderRadius:5,paddingHorizontal:5,paddingVertical:1,fontSize:11,fontWeight:'800'},
  savedDestination:{color:ink,fontSize:13,fontWeight:'700'},savedStop:{color:muted,fontSize:12},
  pageTitle:{fontSize:32,fontWeight:'900',letterSpacing:-.8,color:ink,marginBottom:1},
  logotype:{fontSize:20,fontWeight:'900',color:sky},

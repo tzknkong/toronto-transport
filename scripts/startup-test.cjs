@@ -15,7 +15,7 @@ const context={
  },
  useMemo:fn=>fn(),
  useRef(initial){const key=slot++;return refs[key]??(refs[key]={current:initial})},
- AsyncStorage:{},vivaStops:()=>[],createVivaRefresh:()=>()=>Promise.resolve(),
+ AsyncStorage:{},vivaStops:()=>[],createVivaRefresh:()=>()=>Promise.resolve(),useBusBoards:()=>({ms:0}),useSponsorPlacement:()=>({placement:null}),
  useEffect(fn,deps){effects.push({fn,deps})},
  useWindowDimensions:()=>({height:844}),
  toronto:()=>['20261218',0],areas:{finch:[43.78,-79.41,'Finch']},neighbors:()=>[],

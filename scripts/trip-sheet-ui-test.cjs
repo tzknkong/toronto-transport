@@ -7,7 +7,7 @@ function load(name,append,ctx){
  const s=fs.readFileSync('src/'+name+'.js','utf8').replace(/^import .*$/gm,'').replace(/^export \{.*$/gm,'').replace(/^export (default )?/gm,'');
  return vm.runInNewContext(transformSync(s,{configFile:false,babelrc:false,plugins:['@babel/plugin-transform-react-jsx']}).code+'\n'+append,{...ctx});
 }
-const router=load('router','({setup,decode64,useDate,getPlannerData,plan,searchStops,toronto,accessStops,grouped,clock,covers,dist,vivaStops,areas,EMPTY_POINT})',scope);
+const router=load('router','({setup,decode64,useDate,getPlannerData,plan,searchStops,toronto,accessStops,grouped,clock,covers,dist,laterBoardings,vivaStops,areas,EMPTY_POINT})',scope);
 const bus=load('busRoutes','({busRouteLayers,journeyKey,withLiveYrt,mapBusStops,busFromArrival})',{...scope,...router,packed:require('../src/bus-route-catalogue.json')});
 router.useDate('20261218');
 const graph=router.getPlannerData('20261218');
@@ -36,7 +36,13 @@ function render(){slot=0;effects.length=0;return Main()}
  assert.equal(format.savedDestination('Markham Road via Middlefield Collegiate Institute - EB'),'Markham Road via Middlefield');
  assert.equal(format.savedStop('Avenue Rd at Bloor St West North Side'),'Avenue Rd / Bloor St West');
  const App=load('TransitApp','Main',ctx);
- const render=()=>{slot=0;effects.length=0;return App()};
+ function expandMap(n){
+  if(n==null||typeof n!=='object')return n;
+  if(Array.isArray(n))return n.map(expandMap);
+  if(typeof n.type==='function'&&n.type.name==='PlanMapResize')return expandMap(n.type(n.props));
+  return n.props?{...n,props:{...n.props,children:expandMap(n.props.children)}}:n;
+ }
+ const render=()=>{slot=0;effects.length=0;return expandMap(App())};
  const boot=async()=>{render();effects[0]();effects[1]();await new Promise(setImmediate);return render()};
  let t=await boot();
  const rail=find(t,o=>o.type==='rail');
@@ -104,7 +110,8 @@ function render(){slot=0;effects.length=0;return Main()}
  await new Promise(setImmediate);t=render();
  const ride=find(t,o=>o.props?.accessibilityLabel?.startsWith('Show full route for Viva')); if(!ride){const out=[];const dump=n=>{if(Array.isArray(n))n.forEach(dump);else if(typeof n==='string')out.push(n);else if(n?.props){if(n.props.accessibilityLabel)out.push(n.props.accessibilityLabel);dump(n.props.children)}};dump(t);console.log(out.filter(x=>!['Toronto Next','GTA'].includes(x)).slice(0,45).join(' | '));}
  assert.ok(ride,'route choice must show a bus the rider can board');
- assert.ok(!find(ride,o=>o==='Viva Blue'),'the arrow sits outside the route badge');
+ assert.ok(find(ride,o=>o==='Viva Blue'),'the route badge itself opens the bus route');
+ assert.ok(find(t,o=>o.props?.style?.fontWeight==='600'&&find(o.props.children,c=>typeof c==='string'&&/scheduled.*from/.test(c))),'boarding estimate visible without opening steps');
  assert.ok(find(t,o=>o==='Viva Blue'),'the badge text stays visible');
  assert.equal(find(t,o=>o.type==='trip-map').props.getStops,undefined,'selected trip hides unrelated stops even after enabling nearby browse');
  mapsOn=true;t=render();

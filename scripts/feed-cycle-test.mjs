@@ -1,0 +1,51 @@
+import assert from 'node:assert/strict';
+import {startFeedCycle} from '../src/feedCycle.mjs';
+const app={currentState:'active',addEventListener(_,fn){this.resume=fn;return {remove:()=>{this.resume=null}}}};
+const jobs=[],writes=[];
+const config={app,poll:90000,heartbeat:90000,load:force=>new Promise(resolve=>jobs.push({force,resolve})),commit:v=>writes.push(v)};
+let released=0,refresh;
+const a=startFeedCycle({...config,register(fn){refresh=fn;return ()=>released++}});
+const first=refresh(true);
+assert.equal(refresh(),first,'refresh joins pending work');
+await Promise.resolve();
+assert.equal(jobs.length,1);
+a();
+assert.equal(released,1);
+assert.equal(app.resume,null);
+assert.equal(refresh(true),undefined);
+const b=startFeedCycle({...config,register(fn){refresh=fn}});
+const second=refresh();
+await Promise.resolve();
+jobs[1].resolve('B');
+await second;
+jobs[0].resolve('A');
+await first;
+assert.deepEqual(writes,['B'],'late result cannot overwrite the new stop');
+app.currentState='background';
+assert.equal(refresh(),undefined);
+app.currentState='active';
+const resumed=app.resume('active')??refresh();
+await Promise.resolve();
+assert.equal(jobs.length,3);
+jobs[2].resolve('resumed');
+await resumed;
+assert.deepEqual(writes,['B','resumed']);
+b();
+let lateAgency,completed;
+const partial=startFeedCycle({app,
+ load:async (_,publish)=>{
+  publish('TTC ready');
+  await new Promise(resolve=>lateAgency=resolve);
+  publish('YRT late');
+ },
+ commit:value=>writes.push(value),register:fn=>{completed=fn()}
+});
+await Promise.resolve();
+assert.equal(writes.at(-1),'TTC ready','do not wait for the slower feed');
+partial();lateAgency();await completed;
+assert.equal(writes.at(-1),'TTC ready','ignore per-agency completion after cleanup');
+let obsoleteCalls=0;
+startFeedCycle({app,load:()=>obsoleteCalls++})();
+await Promise.resolve();
+assert.equal(obsoleteCalls,0,'cleanup before a request starts avoids obsolete work');
+console.log('PASS: stale results, in-flight deduplication, foreground polling and cleanup');

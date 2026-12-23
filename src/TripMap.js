@@ -2,6 +2,7 @@ import React,{useMemo,useRef,useState,useEffect} from 'react';
 import {PanResponder,Platform,Pressable,StyleSheet,Text,View} from 'react-native';
 import Svg,{Circle,Image as SvgImage,Path,Polyline,Rect,Text as DrawText} from 'react-native-svg';
 import {streetGesture,touchSample} from './mapCamera';
+import {busPointer} from './busPointer';
 import {busRouteLayers} from './busRoutes';
 import {vivaStops} from './router';
 import {cameraFit,mapZoom,project,streetGeometry,unproject,viewWorld} from './streetMap';
@@ -51,6 +52,13 @@ export default function TripMap({height,from,to,trip,ridePaths,graph,gps,locate,
   }else if(frame.current===null)frame.current=requestAnimationFrame(()=>{frame.current=null;setCamera(cam.current)});
  };
  useEffect(()=>{commit(fitted,true)},[fitted]);
+ const lastListCamera=useRef(null);
+ useEffect(()=>{
+  const selection=focus?.listCamera;
+  if(!selection||selection===lastListCamera.current)return;
+  lastListCamera.current=selection;
+  const [x,y]=project(selection.point);commit({x,y,mpp:2.4},true);
+ },[focus?.listCamera]);
  useEffect(()=>()=>{if(frame.current!==null)cancelAnimationFrame(frame.current)},[]);
  useEffect(()=>{
   if(Platform.OS!=='web')return;
@@ -128,6 +136,7 @@ export default function TripMap({height,from,to,trip,ridePaths,graph,gps,locate,
   }
   return false;
  };
+ const vehicleArtwork=useMemo(()=>focus?.vehicles?.map(v=>v.kind==='train'?null:busPointer(v.point,focus.selected))??[],[focus?.vehicles,focus?.selected]);
  const pointsOf=layers.flatMap(l=>l.points);
  const location=focus?null:gps?pc(gps):start?pc(start):null;
  const origin=!focus&&start&&gps&&!from.gps?pc(start):null;
@@ -149,9 +158,11 @@ export default function TripMap({height,from,to,trip,ridePaths,graph,gps,locate,
      <Polyline points={pathPoints(focus.selected,screen)} stroke={focus.color} strokeWidth={5.7} strokeLinecap="round" strokeLinejoin="round" fill="none"/>
      {routeMarks.map(({s,i,x,y})=><Circle key={s[0]+i} cx={x} cy={y} r={s===focus.selectedStop?7:3.8} fill={s===focus.selectedStop?(focus.key?.startsWith('rail:')?'#703994':focus.color):'white'} stroke={s===focus.selectedStop?'white':focus.key?.startsWith('rail:')?'#703994':focus.color} strokeWidth={1.6}/>)}
      {routeMarks.filter(({s})=>s===focus.selectedStop).map(({s,x,y})=><DrawText key={'selected'+s[0]} x={Math.min(width-146,x+9)} y={Math.max(14,y-7)} fill="#10251f" stroke="#fff" strokeWidth={0.25} fontSize={11} fontWeight="800">{overlayName(s[2],30)}</DrawText>)}
-     {(focus.vehicles??[]).map(v=>{
-      const [x,y]=pc(v.point),icon=v.kind==='train'?require('./map-icons/train-estimate.png'):require('./map-icons/bus.png');
-      return <SvgImage key={v.id} x={x-12} y={y-12} width={24} height={24} href={icon}/>;
+     {(focus.vehicles??[]).map((v,i)=>{
+      const [x,y]=pc(v.point),p=vehicleArtwork[i];
+      if(!p)return <SvgImage key={v.id} x={x-12} y={y-12} width={24} height={24} href={require('./map-icons/train-estimate.png')}/>;
+      const w=p.width*24/42,h=p.height*24/42;
+      return <SvgImage key={v.id} x={x-w*p.anchor.x} y={y-h*p.anchor.y} width={w} height={h} href={p.image}/>;
      })}
      {!focus.onPickStop&&[focus.board,focus.exit].map((p,i)=>p&&<Circle key={i} cx={pc(p)[0]} cy={pc(p)[1]} r={6} fill={i?'white':focus.color} stroke={i?focus.color:'white'} strokeWidth={2.5}/>)}
     </>}

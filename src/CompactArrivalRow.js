@@ -12,7 +12,7 @@ export default memo(function CompactArrivalRow({route,name,destination,stop,time
    style={({pressed})=>[S.main,pressed&&S.pressed]}>{info}</Pressable>:<View style={S.main}>{info}</View>}
   {actions}
   {showTimes&&<View style={S.times}>
-   {[0,1,2].map((k)=>{const a=times[k],label=a?(a.minutes?a.minutes+' min':'Due'):'\u2014';
+   {[0,1,2].map((k)=>{const a=times[k],label=a?(a.label??(a.minutes?a.minutes+' min':'Due')):'\u2014';
     return <Text key={k} accessibilityLabel={a?label+(a.live?', live prediction':', scheduled'):'No arrival time'}
      style={[S.time,k===0&&S.first]}>{label}</Text>;
    })}

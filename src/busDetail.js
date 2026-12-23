@@ -46,17 +46,89 @@ export function busStopEstimates(record,focus,source,ms){
  }
  return estimates;
 }
-export function busArrivals(record,focus,source,ms,data){
+function busArrivalRows(record,focus,source,ms,data,horizon=180){
  if(!record||!focus)return [];
  const [date,minute]=toronto(new Date(ms)),st=stopOf(record);
  const end=keyText(timetableTerminal(focus));
  const live=source&&Math.abs(ms/1000-source.updated)<=150?source.rows.filter(r=>r.at>=ms/1000-15&&sameDirection(r,record,focus)):[];
  const idx=st[0].startsWith('ttc-surface:')?(data?.byCode.get(st[1])??[]).find(i=>dist(...st.slice(3,5),...data.stops[i].slice(3,5))<80):data?.byID.get(st[0]);
- const scheduled=agencyOf(record)==='TTC'?(idx==null||!covers(data,date)?[]:scheduleAt(idx,minute,date,record.route,data)):
-  (vivaDepartures({key:'viva:'+rawBusID(st[0]),code:st[1],point:st.slice(3,5)},minute,date,true)??[]).filter(r=>rawBusID(r.route)===rawBusID(record.route));
- const times=scheduled.filter(r=>(end&&keyText(r.terminal)===end)||(keyText(r.head)&&keyText(r.head)===keyText(record.terminal)))
+ const scheduled=agencyOf(record)==='TTC'?(idx==null||!covers(data,date)?[]:scheduleAt(idx,minute,date,record.route,data,3,horizon)):
+  (vivaDepartures({key:'viva:'+rawBusID(st[0]),code:st[1],point:st.slice(3,5)},minute,date,true,3,horizon)??[]).filter(r=>rawBusID(r.route)===rawBusID(record.route));
+ const exact=scheduled.filter(r=>keyText(r.head)&&keyText(r.head)===keyText(record.terminal));
+ const terminalMatches=scheduled.filter(r=>end&&keyText(r.terminal)===end);
+ // If this exact branch has no service, don't substitute another branch
+ // sharing its terminal. Only use a unique terminal match when the source
+ // doesn't publish this headsign, and the record isn't a distinct via branch.
+ const fallback=!/\bvia\b/i.test(record.terminal)&&new Set(terminalMatches.map(r=>keyText(r.head))).size===1?terminalMatches:[];
+ const times=(exact.length?exact:fallback)
   .flatMap(r=>r.scheduled.filter(t=>t>=minute-.25).map(t=>({t,terminal:record.terminal,schedule:true})));
- return arrivalBoard(live,times,minute,ms).map(x=>({minutes:Math.max(0,Math.ceil(x.t-minute)),live:!x.schedule}));
+ return arrivalBoard(live,times,minute,ms);
+}
+export function busArrivals(record,focus,source,ms,data,horizon=180){
+ const [,minute]=toronto(new Date(ms));
+ return busArrivalRows(record,focus,source,ms,data,horizon).map(x=>({minutes:Math.max(0,Math.ceil(x.t-minute)),live:!x.schedule}));
+}
+// Each position has its own next vehicle, independent of the selected stop.
+// Use the existing exact-direction filter; downstream predictions can fill gaps,
+// but do not project times backwards or invent an arrival from distance.
+export function routeStopEstimates(record,focus,source,ms,data){
+ const estimates=new Map();
+ if(!record||!focus)return estimates;
+ const [,minute]=toronto(new Date(ms));
+ const update=(i,at,live)=>{
+  if(!Number.isFinite(at)||at<ms-15000||at>ms+14400000)return;
+  const prev=estimates.get(i),next={at:Math.max(at,ms),live};
+  if(!prev||live&&!prev.live||live===prev.live&&next.at<prev.at)estimates.set(i,next);
+ };
+ const stops=focus.stopRows,ids=stops.map(s=>routeStopID(s,record));
+ // Index the fresh feed once instead of rescanning it for every stop.
+ const byStop=new Map();
+ if(source&&Math.abs(ms/1000-source.updated)<=150){
+  for(const row of source.rows){
+   if(row.route!==rawBusID(record.route)||row.at<ms/1000-15||row.at>ms/1000+14400)continue;
+   const rows=byStop.get(row.id)??[];rows.push(row);byStop.set(row.id,rows);
+  }
+  for(const rows of byStop.values())rows.sort((a,b)=>a.at-b.at);
+ }
+ for(let i=0;i<stops.length-1;i++){
+  const scoped={...record,stops,board:i,exit:stops.length-1};
+  const row=(byStop.get(ids[i])??[]).find(r=>sameDirection(r,scoped,focus));
+  if(!row)continue;
+  update(i,row.at*1000,true);
+  let cursor=i+1,last=row.at;
+  for(const [id,at] of row.next??[]){
+   if(!Number.isFinite(at)||at<last||at>ms/1000+14400)continue;
+   const j=ids.indexOf(id,cursor);if(j<0)continue;
+   update(j,at*1000,true);cursor=j+1;last=at;
+  }
+ }
+ // Timetable lookup is necessary only where no fresh live time exists.
+ for(let i=0;i<stops.length-1;i++){
+  if(estimates.has(i))continue;
+  const scoped={...record,stops,board:i,exit:stops.length-1};
+  const row=busArrivalRows(scoped,focus,null,ms,data)[0];
+  if(row?.schedule)update(i,ms+(row.t-minute)*60000,false);
+ }
+ return estimates;
+}
+// Prefer a nearby departure soon, breaking ties at the same stop with the
+// sooner bus. If no service is imminent, show the next confirmed departure.
+export function chooseDirectoryArrival(candidates,etaFor){
+ let chosen=candidates[0],times=[],soon=null;
+ for(const c of candidates){
+  if(soon&&c.distance>soon.c.distance+50)break;
+  const next=etaFor(c,180);
+  if(!next.length)continue;
+  if(next[0].minutes<=60){
+   if(!soon||next[0].minutes<soon.times[0].minutes)soon={c,times:next};
+  }else if(!times.length||next[0].minutes<times[0].minutes){chosen=c;times=next}
+ }
+ if(soon)return {chosen:soon.c,times:soon.times};
+ if(!times.length)for(const c of candidates){
+  const next=etaFor(c,1440);
+  if(next.length&&(!times.length||next[0].minutes<times[0].minutes)){chosen=c;times=next}
+ }
+ return {chosen,times};
 }
 // Resolve the same exact boarding stop and direction used by the in-app board.
 export function widgetDepartureTimes(record,focus,data,ms){

@@ -1,0 +1,11 @@
+import assert from 'node:assert/strict';
+import {busPointerSide} from '../src/busPointerSide.mjs';
+const p=[43.7,-79.4],north=[[43.69,-79.4],[43.71,-79.4]],east=[[43.7,-79.41],[43.7,-79.39]];
+assert.equal(busPointerSide(p,north),'east');
+assert.equal(busPointerSide([43.7,-79.401],north),'west');
+assert.equal(busPointerSide(p,east),'south');
+assert.equal(busPointerSide([43.7005,-79.4],east),'north');
+assert.equal(busPointerSide(p,[p,p]),'east');
+assert.equal(busPointerSide(p,[...north].reverse()),'east');
+assert.equal(busPointerSide(p,[[43.68,-79.5],[43.68,-79.41],...north]),'east');
+console.log('PASS: vehicle badge moves across the route normal and away from the GPS projection.');

@@ -4,7 +4,7 @@ const {execFileSync}=require('node:child_process');
  const {createVivaRefresh,directoryNearby,directorySearch,KEY,MAX_BYTES}=await import('../src/vivaDirectory.mjs');
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'viva-directory-'));
  try{
-  const exportWith=(date)=>execFileSync('python3',['scripts/export-viva-stops.py','--fixture-bundle','src/regional-schedule.json','--source-date',date,'--output',dir]);
+  const exportWith=(date)=>execFileSync(process.platform==='win32'?'python':'python3',['scripts/export-viva-stops.py','--fixture-bundle','src/regional-schedule.json','--source-date',date,'--output',dir]);
   exportWith('2026-12-01');
   const m=JSON.parse(fs.readFileSync(path.join(dir,'manifest.json')));
   exportWith('2026-12-02');

@@ -5,7 +5,7 @@ import TripMap from './TripMap';
 import MapArrivalSheet from './MapArrivalSheet';
 import FavoriteStar from './FavoriteStar';
 import GoogleBusMap,{googleBusMapEnabled} from './GoogleBusMap';
-import {agencyOf,busArrivals,busStopEstimates,otherBranchArrivals,reboard,routeBuses,routeStopID,stopKeyOf,stopOf} from './busDetail';
+import {agencyOf,busArrivals,routeStopEstimates,otherBranchArrivals,reboard,routeBuses,routeStopID,stopKeyOf,stopOf} from './busDetail';
 import {useBusBoards} from './useBusBoards';
 
 export function ArrivalTimes({times,pending=false,compact=false,scheduleHint=false,empty='No arrivals available'}){
@@ -42,7 +42,8 @@ export default function BusPage({record,focus,height=300,data,savedBuses,onSave,
  const result=useBusBoards(targets,registerRefresh,true), row=result[agencyOf(record)];
  const times=busArrivals(active,focus,row?.board,result.ms,data);
  const otherBranches=useMemo(()=>times.length?[]:otherBranchArrivals(active,focus,row?.board,result.ms),[times.length,active,focus,row?.board,result.ms]);
- const estimates=useMemo(()=>busStopEstimates(active,focus,row?.board,result.ms),[active,focus,row?.board,result.ms]);
+ const estimates=useMemo(()=>routeStopEstimates(record,focus,row?.board,result.ms,data),[record,focus,row?.board,result.ms,data]);
+ const etaAt=i=>{const e=estimates.get(i);return e?etaClock.format(e.at)+(e.live?'':' S'):'—'};
  const position=focus.stopRows.indexOf(selected);
  const start=listOpen?0:Math.max(0,position-1);
  const end=listOpen?Math.max(visible,position+2):Math.min(focus.stopRows.length,Math.max(3,position+3));
@@ -53,9 +54,10 @@ export default function BusPage({record,focus,height=300,data,savedBuses,onSave,
  const save=async()=>{if(!active||saving)return;setSaving(true);try{await onSave(active,saved)}finally{setSaving(false)}};
  const action=useRef(onPick);action.current=onPick;
  const choose=useCallback(s=>setPicked(s),[]);
- const chooseFromList=useCallback(s=>{choose(s);action.current?.()},[choose]);
+ const [listCamera,setListCamera]=useState(null);
+ const chooseFromList=useCallback(s=>{choose(s);setListCamera({point:s.slice(3,5)});action.current?.()},[choose]);
  const more=useCallback(()=>setVisible(v=>Math.max(v,position+2)+PAGE),[position]);
- const focused={...focus,selectedStop:selected,onPickStop:choose,vehicles:buses};
+ const focused={...focus,selectedStop:selected,onPickStop:choose,vehicles:buses,listCamera};
  const badge=row?.positions&&Math.abs(result.ms/1000-row.positions.updated)<=120;
  return <View style={S.page}>
   <View style={S.line}>
@@ -88,17 +90,17 @@ export default function BusPage({record,focus,height=300,data,savedBuses,onSave,
      </View>)}
     </View>}
     {!listOpen&&<View style={S.preview}>
-     {!!estimates.size&&<Text style={[S.note,{textAlign:'right'}]}>Next bus ETA</Text>}
+     <Text style={[S.note,{textAlign:'right'}]}>Next bus ETA · S = scheduled</Text>
      {focus.stopRows.slice(start,end).map((s,j)=><StopRow key={s[0]+':'+(start+j)} stop={s} accessibilityLabel={'Select stop '+s[2]} picked={s===selected} color={focus.color}
-      first={j===0} last={start+j===end-1} eta={estimates.has(start+j)?etaClock.format(estimates.get(start+j)):null} onPick={chooseFromList}/>)}
+      first={j===0} last={start+j===end-1} eta={etaAt(start+j)} onPick={chooseFromList}/>)}
      <Pressable accessibilityRole="button" style={S.action} onPress={()=>setListOpen(true)}><Text style={S.button}>All stops</Text></Pressable>
     </View>}
    </View>} >
   <View style={S.line}><Text style={[S.stopTitle,S.stopText]} accessibilityRole="header">Route stops</Text>
-   {!!estimates.size&&<Text style={S.note}>Next bus · ETA</Text>}
+   <Text style={S.note}>Next bus ETA · S = scheduled</Text>
   </View>
   {listOpen&&focus.stopRows.slice(start,end).map((s,j)=><StopRow key={s[0]+':'+(start+j)} stop={s} accessibilityLabel={'Select stop '+s[2]} picked={s===selected} color={focus.color}
-   first={j===0} last={start+j===end-1} eta={estimates.has(start+j)?etaClock.format(estimates.get(start+j)):null} onPick={chooseFromList}/>)}
+   first={j===0} last={start+j===end-1} eta={etaAt(start+j)} onPick={chooseFromList}/>)}
   {listOpen&&end<focus.stopRows.length&&<Pressable accessibilityRole="button" style={S.action} onPress={more}>
    <Text style={S.button}>Show more stops ({focus.stopRows.length-end})</Text>
   </Pressable>}

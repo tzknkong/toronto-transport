@@ -6,16 +6,33 @@ function load(file,exports,ctx=scope){
  const s=fs.readFileSync('src/'+file,'utf8').replace(/^import .*$/gm,'').replace(/^export \{.*$/gm,'').replace(/^export (default )?/gm,'');
  return vm.runInNewContext(transformSync(s,{configFile:false,babelrc:false,plugins:['@babel/plugin-transform-react-jsx']}).code+'\n'+exports,{...ctx});
 }
-const router=load('router.js','({setup,decode64,useDate,getPlannerData,plan,searchStops,toronto,terminalName,scheduleAt,covers,vivaDepartures})');
-const route=load('busRoutes.js','({busRouteLayers,busFromArrival,busLiveID,busTripFits,mapBusStops,busDirectory,filterBusDirectory,busDirectoryDirections})',{...scope,...router});
+const router=load('router.js','({setup,decode64,useDate,getPlannerData,plan,searchStops,toronto,terminalName,scheduleAt,covers,vivaDepartures,dist})');
+const route=load('busRoutes.js','({busRouteLayers,busFromArrival,busLiveID,busTripFits,mapBusStops,busDirectory,filterBusDirectory,busDirectoryDirections,directoryTerminalCandidates})',{...scope,...router});
 const store=load('savedBuses.mjs','({saveBusRecord,savedBusMap,readSavedBuses,savedBusKey,changeSavedBuses})');
-const arrive=load('arrivalBoard.js','arrivalBoard'),detail=load('busDetail.js','({agencyOf,rawBusID,routeStopID,stopKeyOf,stopOf,stopIDOf,reboard,sameDirection,busArrivals,busStopEstimates,routeBuses,otherBranchArrivals})',{...scope,...router,...store,...route,arrivalBoard:arrive});
+const arrive=load('arrivalBoard.js','arrivalBoard'),detail=load('busDetail.js','({agencyOf,rawBusID,routeStopID,stopKeyOf,stopOf,stopIDOf,reboard,sameDirection,busArrivals,chooseDirectoryArrival,busStopEstimates,routeStopEstimates,routeBuses,otherBranchArrivals})',{...scope,...router,...store,...route,arrivalBoard:arrive});
 const feeds=load('feeds.js','({busStopPredictions,busPositions})');
 const allSurface=route.busDirectory();
 assert.ok(allSurface.length>100);
 assert.ok(allSurface.some(x=>x.agency==='TTC'&&x.type==='Bus'&&x.route==='93'));
 assert.ok(allSurface.some(x=>x.agency==='TTC'&&x.type==='Streetcar'&&x.route==='501'));
 assert.ok(allSurface.some(x=>x.agency==='Viva'&&x.route==='Blue'));
+const directoryItem=allSurface.find(x=>x.agency==='TTC'&&x.route==='93');
+const terminalMs=Date.parse('2026-12-22T04:07:00Z');
+const terminalData=router.useDate('20261221');
+for(const code of ['20','24']){
+ const item=allSurface.find(x=>x.agency==='TTC'&&x.route===code);
+ const terminals=route.directoryTerminalCandidates(item).map(m=>{
+  assert.equal(m.leg.board.i,m.leg.full[0],'All bus departure must originate at first stop');
+  const record=store.saveBusRecord(m.graph,m.leg,m.name,m.terminal);
+  assert.equal(record.board,0);
+  return {record,focus:store.savedBusMap(record,route.busRouteLayers,()=> '#174e9e'),distance:0};
+ });
+ const next=detail.chooseDirectoryArrival(terminals,(c,h)=>detail.busArrivals(c.record,c.focus,null,terminalMs,terminalData,h));
+ assert.ok(next.times.length,'terminal departure for active route '+code);
+ assert.equal(next.chosen.record.board,0);
+ if(code==='24')assert.ok(!next.chosen.record.terminal.includes('Consumers Rd'),'regular terminal not daytime branch');
+}
+router.useDate('20261218');
 assert.ok(!allSurface.some(x=>/GO Bus/.test(x.agency)));
 for (const q of ['2','002','YRT 2','002 YRT']){
  const hits=route.filterBusDirectory(allSurface,q);
@@ -53,6 +70,18 @@ assert.equal(detail.busArrivals(next,focus,result,ms,null)[0].minutes,3);
 assert.equal(detail.busStopEstimates(next,focus,result,ms).get(i+1),ms+245000);
 assert.equal(detail.busStopEstimates(next,focus,{...result,updated:ms/1000-151},ms).size,0);
 assert.equal(detail.busStopEstimates(next,focus,{...result,rows:[opposite,otherStop]},ms).size,0);
+const upstreamIndex=i-1,upstreamId=raw(focus.stopRows[upstreamIndex]),upcoming=focus.stopRows.slice(i).map(raw);
+const upstream={route:'601',id:upstreamId,at:ms/1000+90,trip:'earlier-stop-bus',stopIDs:upcoming,next:upcoming.map((s,j)=>[s,ms/1000+180+j*65])};
+const both={...result,rows:[...result.rows,upstream,{...upstream,at:ms/1000+1,direction:String(1-Number(focus.direction))}]};
+const all=detail.routeStopEstimates(next,focus,both,ms,null);
+assert.equal(all.get(upstreamIndex).at,ms+90000,'previous stop has its own next bus');
+assert.equal(all.get(i).at,ms+180000,'selected stop has its own next bus');
+assert.equal(all.get(i+1).at,ms+245000,'valid downstream ETA preserved');
+const otherSelection=detail.reboard(record,focus,focus.stopRows[i+1]);
+const same=detail.routeStopEstimates(otherSelection,focus,both,ms,null);
+assert.deepEqual(Array.from(same),Array.from(all),'selection must not change any ETA');
+const expired=Date.parse('2026-12-20T18:00:00Z');
+assert.equal(detail.routeStopEstimates(next,focus,both,expired,null).size,0,'expired timetable and stale feed do not fabricate times');
 const positions={updated:ms/1000,rows:[{id:'actual',trip:'test-bus',route:'601',point:focus.selected[8],time:ms/1000},
  {id:'wrong',trip:'wrong',route:'601',point:focus.selected[8],time:ms/1000},
  {id:'stale',trip:'test-bus',route:'601',point:focus.selected[8],time:ms/1000-300}]};
@@ -66,6 +95,18 @@ let slot=0,save,mapsOn=false,queried;
 const ctx={FavoriteStar:'favorite-star',...detail,...scope,React,Image:'vehicle-icon',require:v=>v,View:'view',Text:'text',Pressable:'button',StyleSheet:{create:x=>x},TripMap:'diagram',GoogleBusMap:'google',MapArrivalSheet:'arrivals-sheet',googleBusMapEnabled:()=>mapsOn,
  useEffect(){},memo:f=>f,useRef:v=>({current:v}),useCallback:f=>f,useMemo:f=>f(),useState(v){let k=slot++;if(!(k in screenState))screenState[k]=typeof v==='function'?v():v;return [screenState[k],x=>screenState[k]=typeof x==='function'?x(screenState[k]):x]},
  useBusBoards:records=>{queried=Array.from(records,detail.stopIDOf).join('|');return {ms,YRT:{board:result,positions}}}};
+const directoryRows=load('TransitApp.js','SurfaceDirectoryRows',{...ctx,...router,...route,...store,
+ CompactArrivalRow:'directory-arrival-row',routeColor:()=> '#174e9e',createVivaRefresh:()=>()=>Promise.resolve(),AsyncStorage:{},
+ useBusBoards:records=>({ms,TTC:{board:null},YRT:{board:null}}),
+ busArrivals:()=>[{minutes:5,live:true},{minutes:12,live:false}],
+});
+const directoryView=directoryRows({rows:[directoryItem],data:null,openRoute:()=>{}});
+const directoryResult=directoryView.props.children[1][0];
+assert.equal(directoryResult.props.route,'93');
+assert.match(directoryResult.props.destination,/^To /);
+assert.match(directoryResult.props.stop,/^From /);
+assert.equal(directoryResult.props.times.length,2);
+assert.equal(directoryResult.props.tag,'Live + sched.');
 const Page=load('BusPage.js','BusPage',ctx);
 const render=()=>{slot=0;return Page({record,focus,savedBuses:[],onSave:r=>{save=r}})};
 function find(t,p){if(t==null||typeof t==='boolean')return null;if(p(t))return t;if(Array.isArray(t)){for(const n of t){const v=find(n,p);if(v)return v}return null}
@@ -80,6 +121,13 @@ const initialQuery=queried;
 mapBefore.props.focus.onPickStop(stop2);ui=render();
 assert.equal(queried,initialQuery,'selecting a stop keeps the feed scope and camera stable');
 assert.equal(find(ui,n=>n.type==='diagram').props.height,mapBefore.props.height);
+assert.equal(find(ui,n=>n.type==='diagram').props.focus.listCamera,null,'marker selection does not force a zoom');
+find(ui,n=>n.props?.accessibilityLabel==='Select stop '+stop2[2]).props.onPick(stop2);ui=render();
+const request=find(ui,n=>n.type==='diagram').props.focus.listCamera;
+assert.deepEqual(Array.from(request.point),Array.from(stop2.slice(3,5)));
+ui=render();assert.strictEqual(find(ui,n=>n.type==='diagram').props.focus.listCamera,request,'ordinary render does not request a new camera');
+find(ui,n=>n.props?.accessibilityLabel==='Select stop '+stop2[2]).props.onPick(stop2);ui=render();
+assert.notEqual(find(ui,n=>n.type==='diagram').props.focus.listCamera,request,'same stop retap re-centers');
 assert.ok(find(ui,n=>n.type==='diagram').props.focus.vehicles.length);
 assert.equal(find(ui,n=>n.type==='vehicle-icon').props.source,'./map-icons/bus.png');
 assert.ok(find(ui,n=>typeof n.props?.eta==='string'&&n.props.eta.length>0),'downstream ETA appears on a route row');

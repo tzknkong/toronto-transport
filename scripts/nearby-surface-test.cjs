@@ -39,7 +39,7 @@ const compile=path=>transformSync(fs.readFileSync(path,'utf8'),{
  configFile:false,babelrc:false,plugins:['@babel/plugin-transform-react-jsx','@babel/plugin-transform-modules-commonjs']
 }).code;
 
-const imports={react:React,'react-native':native,'expo-location':{},'react-native-svg':{},'./feeds':{},'./router':{...d,areas:{finch:[43.7809,-79.415]},toronto:()=>['20261220',720]},'./rail':rail,'./mapCamera':{},'./GoogleTrainMap':{googleTrainMapEnabled:()=>false}};
+const imports={react:React,'react-native':native,'expo-location':{},'react-native-svg':{},'./feeds':{},'./busRoutes':{yrtStopRef:()=>null,busFromArrival:()=>null},'./router':{...d,areas:{finch:[43.7809,-79.415]},toronto:()=>['20261220',720]},'./rail':rail,'./mapCamera':{},'./GoogleTrainMap':{googleTrainMapEnabled:()=>false}};
 const screenModule=path=>{
  const mod={exports:{}};
  vm.runInNewContext(compile(path),{module:mod,exports:mod.exports,require:k=>{assert.ok(k in imports,k);return imports[k]}});

@@ -51,12 +51,12 @@ export default function RailScreen({data,onSurface,onScrollTop,getViva,nearbyMod
  const at=mode==='near'?coords:areas.finch;
  const valid=coords?.length===2&&coords.every(Number.isFinite);
  const stops=useMemo(()=>nearbyMode&&valid?nearbySurface(coords,data,getViva):[],[nearbyMode,valid,coords,data,getViva]);
- async function locate(){
+ async function locate(force=false){
   setGps('Locating…');
   try{
    const permit=await Location.requestForegroundPermissionsAsync();
    if(!permit.granted)throw Error();
-   const recent=await Location.getLastKnownPositionAsync({maxAge:120000,requiredAccuracy:120}).catch(()=>null);
+   const recent=force?null:await Location.getLastKnownPositionAsync({maxAge:120000,requiredAccuracy:120}).catch(()=>null);
    const p=recent??await Location.getCurrentPositionAsync({accuracy:Location.Accuracy.Balanced});
    const point=[p.coords.latitude,p.coords.longitude];
    if(!point.every(Number.isFinite))throw Error();
@@ -65,7 +65,7 @@ export default function RailScreen({data,onSurface,onScrollTop,getViva,nearbyMod
  }
  function change(m){
   Keyboard.dismiss();setQuery('');select(null);onModeChange(m==='near');
-  if(m==='near'&&!valid&&gps!=='Locating…')locate();
+  if(m==='near'&&gps!=='Locating…')locate(valid);
  }
  function open(s){
   Keyboard.dismiss();select(s);setMapFailed(false);
@@ -167,8 +167,8 @@ export default function RailScreen({data,onSurface,onScrollTop,getViva,nearbyMod
     {result.choices&&<Text style={S.note}>{result.line.name}</Text>}</View>
    </Pressable>)}
   </View>:<>
-  {mode==='near'&&(!valid||!!gps)&&<Pressable accessibilityRole="button" accessibilityLabel="My location" onPress={locate}
-   disabled={gps.startsWith('Locating')} style={S.local}><Text style={S.back}>{gps||'Use my location'}</Text></Pressable>}
+  {mode==='near'&&<Pressable accessibilityRole="button" accessibilityLabel="My location" onPress={()=>locate(true)}
+   disabled={gps.startsWith('Locating')} style={S.local}><Text style={S.back}>{gps||(valid?'Refresh location':'Use my location')}</Text></Pressable>}
   {mode==='near'&&valid&&!rows.length&&<Text style={S.note}>No train stations within 1.5 km.</Text>}
   {rows.map(({line,list,d,index,stop,nearest})=><CompactArrivalRow key={line.id} route={line.id} name={line.name}
    destination={'To '+line.directions[d].terminal} stop={railDisplayStation(stop,line.id)+(mode==='near'?' · '+distanceLabel(nearest.meters):'')}

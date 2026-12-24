@@ -4,7 +4,7 @@ export function nearbyBusRows({stop, scheduled, predictions, labels, now, arrive
  function group(route,label,terminal,reported=false){
   // A last reported stop is not a verified terminal and must not merge with a timetable.
   const key=route+'|'+(reported?'reported|':'')+terminal;
-  if(!groups.has(key))groups.set(key,{key:stop.key+'|'+key,stop:{...stop,route},label,terminal,reported,timetable:[],live:[]});
+  if(!groups.has(key))groups.set(key,{key:stop.key+'|'+key,stop:{...stop,route},label,terminal,reported,operator:route.startsWith('yrt:')?'YRT':stop.agency,timetable:[],live:[]});
   return groups.get(key);
  }
  for(const row of scheduled){
@@ -16,7 +16,12 @@ export function nearbyBusRows({stop, scheduled, predictions, labels, now, arrive
   const dest=destination(row);
   group(row.route,labels[row.route]??row.route,dest?.name??'',!!dest&&!dest.verified&&!dest.planned).live.push(row);
  }
- if(!groups.size)for(const label of stop.labels)group(label,label,'');
+ const present=new Set([...groups.values()].map(g=>g.stop.route));
+  for(const [id,label] of Object.entries(stop.localRouteLabels??{}))if(!present.has('yrt:'+id))group('yrt:'+id,label,'');
+  if(![...groups.values()].some(g=>g.operator===stop.agency)){
+   const localLabels=new Set(Object.values(stop.localRouteLabels??{}));
+   for(const label of stop.labels)if(!localLabels.has(label))group(label,label,'');
+  }
  return [...groups.values()].map(g=>{
    const list=arrive(g.live,g.timetable,now.minute,now.ms).map(x=>({
     minutes:Math.max(0,Math.ceil(x.t-now.minute)),live:!x.schedule,

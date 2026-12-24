@@ -12,6 +12,48 @@ function catalogue(){
  }
  return cached;
 }
+// The regional timetable is Viva-only. Reuse our existing YRT route
+// catalogue for local-bus discovery without downloading another stop pack.
+let localYrtStops;
+function yrtLocalStops(){
+ if(localYrtStops)return localYrtStops;
+ const c=catalogue(), boardable=new Map();
+ for(const [route,paths] of Object.entries(c.yrt)){
+  const meta=c.routes[route];
+  if(!meta||String(meta[2])!=='3'||/^VIVA\b/i.test(meta[1]))continue;
+  for(const path of paths)for(const id of path[2].slice(0,-1)){
+   const routes=boardable.get(id)??{};
+   routes[route]=String(meta[0]);boardable.set(id,routes);
+  }
+ }
+ localYrtStops=new Map();
+ for(const [id,routeLabels] of boardable){
+  const item=c.stops.get(id);if(!item)continue;
+  const [,code,name,lat,lon]=item;
+  localYrtStops.set('viva:'+id,{key:'viva:'+id,code:code||id,name,point:[lat/1e5,lon/1e5],
+   agency:'Viva',labels:Object.values(routeLabels),localRouteLabels:routeLabels});
+ }
+ return localYrtStops;
+}
+export function nearbyYrtStops(point,limit,max,scheduledStops){
+ if(!Array.isArray(point)||point.length!==2||!point.every(Number.isFinite))return [];
+ const rows=new Map(scheduledStops.map(s=>[s.key,s]));
+ for(const stop of yrtLocalStops().values()){
+  const meters=Math.hypot((stop.point[0]-point[0])*111195,(stop.point[1]-point[1])*80600);
+  if(meters>limit)continue;
+  const current=rows.get(stop.key);
+  if(!current)rows.set(stop.key,{...stop,meters});
+  else if(Math.hypot((current.point[0]-stop.point[0])*111195,(current.point[1]-stop.point[1])*80600)<=40)
+   rows.set(stop.key,{...current,localRouteLabels:stop.localRouteLabels});
+ }
+ return [...rows.values()].sort((a,b)=>a.meters-b.meters||a.key.localeCompare(b.key)).slice(0,max);
+}
+export function yrtStopRef(stop){
+ const known=yrtLocalStops().get(stop.key);
+ if(!known||!stop.point||!stop.localRouteLabels||
+  Math.hypot((known.point[0]-stop.point[0])*111195,(known.point[1]-stop.point[1])*80600)>40)return null;
+ return {id:raw(known.key),labels:known.localRouteLabels};
+}
 export function ordered(known,wanted){
  if(wanted.length<2)return false;
  let n=0;

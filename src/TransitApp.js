@@ -18,7 +18,7 @@ import CompactArrivalRow from './CompactArrivalRow';
 import {agencyOf,busArrivals,chooseDirectoryArrival,widgetDepartureTimes,rawBusID,routeStopID,stopIDOf,stopKeyOf,stopOf} from './busDetail';
 import {useBusBoards} from './useBusBoards';
 import {startFeedCycle} from './feedCycle.mjs';
-import {busDirectory,busDirectoryDirections,directoryTerminalCandidates,widgetPatterns,filterBusDirectory,busFromArrival,busRouteLayers,journeyKey,mapBusStops,withLiveYrt} from './busRoutes';
+import {busDirectory,busDirectoryDirections,directoryTerminalCandidates,widgetPatterns,filterBusDirectory,nearbyYrtStops,busFromArrival,busRouteLayers,journeyKey,mapBusStops,withLiveYrt} from './busRoutes';
 import {readSavedBuses,saveBusRecord,savedBusMap,changeSavedBuses} from './savedBuses.mjs';
 import StartupScreen from './StartupScreen';
 import {savedBusLabels} from './savedBusLabel.mjs';
@@ -140,7 +140,8 @@ function Main(){
  const [devicePoint,setDevicePoint]=useState(null),[routeChoice,setRouteChoice]=useState(null),[details,setDetails]=useState(false);
  const [vivaDirectory,setVivaDirectory]=useState(null);
  const [tripGraph,setTripGraph]=useState(null),[focusedLeg,setFocusedLeg]=useState(null),[sheetExpanded,setSheetExpanded]=useState(false);
- const getViva=useMemo(()=>vivaDirectory?(point,limit,max)=>directoryNearby(vivaDirectory,point,limit,max):vivaStops,[vivaDirectory]);
+ const getViva=useMemo(()=>(point,limit=1100,max=10)=>nearbyYrtStops(point,limit,max,
+  vivaDirectory?directoryNearby(vivaDirectory,point,limit,max):vivaStops(point,limit,max)),[vivaDirectory]);
  const [vivaArrival,setVivaArrival]=useState(null),[vivaPin,setVivaPin]=useState(null);
  const singleViva=useMemo(()=>{const stop=tab==='plan'?vivaPin:vivaArrival;return stop?[stop]:[]},[tab,vivaPin,vivaArrival]);
  const {height:screenH}=useWindowDimensions();
@@ -436,7 +437,7 @@ function Main(){
  function matchesNearby(row){
   const {stop,live,reported,terminal}=row;
   const ids=stop.agency==='TTC'?liveIDs(data.stops[stop.i]):[stop.key];
-  return arrivalMatches(stop.agency,stop.route,ids,live[0],reported?null:terminal);
+  return arrivalMatches(row.operator??stop.agency,stop.route,ids,live[0],reported?null:terminal);
  }
  function openNearbyRoute(row){
   const options=matchesNearby(row);
@@ -682,7 +683,7 @@ function Main(){
     <H>{vivaArrival?.name??st?.[2]??'Bus arrivals'}</H>
     <Sub>Stop #{vivaArrival?.code??st?.[1]??'–'}</Sub>
    </View><B label="Back" a11y="Back to all routes" onPress={leaveSurface}/></View>
-  {vivaArrival&&<Card><View style={S.line}><View style={{flex:1}}><H>{vivaArrival.name}</H><Sub>Viva | Stop #{vivaArrival.code}</Sub></View>
+  {vivaArrival&&<Card><View style={S.line}><View style={{flex:1}}><H>{vivaArrival.name}</H><Sub>{vivaArrival.localRouteLabels?'YRT':'Viva'} | Stop #{vivaArrival.code}</Sub></View>
    <B label="×" a11y="Close Viva stop" onPress={()=>setVivaArrival(null)} style={S.iconBtn}/></View>{renderViva(vivaArrival)}
   </Card>}
   {st&&!vivaArrival&&<>

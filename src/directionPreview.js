@@ -24,5 +24,10 @@ export function directionLabels(option){
  const title=d?d[1][0].toUpperCase()+d[1].slice(1).toLowerCase()+'bound':'Toward';
  const dest=raw.replace(/^(?:North|South|East|West)(?:bound)?\s*[-:]\s*/i,'').split(/\s+towards?\s+/i).at(-1)||raw;
  const start=String(option.graph.stops[option.leg.full[0]]?.[2]||'').replace(/\s+at Bus Bay.*$/i,'').replace(/\s+Platform\s+\d+$/i,'');
- return {title,dest,start};
+ // Prefer the branch explicitly published in the headsign (e.g. 53S).
+  // Otherwise use the signed route number, never infer a suffix from direction.
+  const meta=option.graph.routes?.[option.leg.r];
+  const branch=d&&raw.slice(d[0].length).match(/^(\d+[A-Z]?)\s/i)?.[1];
+  const number=branch?.toUpperCase()||String(meta?.[0]??'').replace(/^Viva\s+/i,'');
+  return {title,dest,start,number};
 }

@@ -20,12 +20,12 @@ const MiniRoute=memo(function MiniRoute({shape}){
 });
 export default function DirectionChoice({option,onPress,action}){
  const shape=useMemo(()=>directionPreview(option),[option]);
- const {title,dest,start}=directionLabels(option);
+ const {title,dest,start,number}=directionLabels(option);
  return <View style={S.row}>
-  <Pressable accessibilityRole="button" accessibilityLabel={'To '+option.terminal} onPress={onPress} style={({pressed})=>[S.main,pressed&&S.pressed]}>
+  <Pressable accessibilityRole="button" accessibilityLabel={[number&&'Route '+number,title,'To '+dest].filter(Boolean).join(', ')} onPress={onPress} style={({pressed})=>[S.main,pressed&&S.pressed]}>
    <MiniRoute shape={shape}/>
    <View style={S.info}>
-    <Text style={S.direction}>{title}</Text>
+    <View style={S.directionRow}>{!!number&&<Text style={S.number}>{number}</Text>}<Text style={S.direction}>{title}</Text></View>
     <Text style={S.destination}>{dest}</Text>
     {!!start&&<Text style={S.origin}>From {start}</Text>}
    </View>
@@ -39,6 +39,8 @@ const S=StyleSheet.create({
  main:{flex:1,minWidth:0,flexDirection:'row',alignItems:'center',gap:10,minHeight:92},pressed:{opacity:.65},
  tile:{width:100,height:82,borderRadius:10,backgroundColor:'#eef4f9',overflow:'hidden',alignItems:'center',justifyContent:'center'},
  missing:{color:'#435a72',fontSize:10,textAlign:'center',padding:4},info:{flex:1,minWidth:0,gap:3},
+ directionRow:{flexDirection:'row',flexWrap:'wrap',alignItems:'center',gap:5},
+ number:{backgroundColor:'#e4eefb',color:'#174e9e',fontSize:12,fontWeight:'800',paddingHorizontal:6,paddingVertical:2,borderRadius:5},
  direction:{color:'#185ab8',fontWeight:'700',fontSize:12},destination:{fontWeight:'800',color:'#102844',fontSize:18,lineHeight:23},
  origin:{fontSize:12,color:'#435a72',lineHeight:16},chevron:{fontSize:24,color:'#7087a0'},action:{alignItems:'center',justifyContent:'center'}
 });
